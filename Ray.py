@@ -113,9 +113,7 @@ class RayWorker:
             fp.RayBundleType = rayBundleType
 
         fp.Proxy = self
-        self.lastRefIdx = []
-        self.iter = 0
-        self.lastObject = None
+        self.resetTraceState()
 
     def addNewProperties(self, fp):
         # backwards compatiblity
@@ -168,6 +166,27 @@ class RayWorker:
     def onChanged(self, fp, prop):
         '''Do something when a property has changed'''
         pass
+
+    # The proxy only holds temporary tracing state (current refractive index stack,
+    # reflection counter, last object hit). It must not be written to the document:
+    # the last object hit is a FreeCAD object, which cannot be stored as JSON.
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        self.resetTraceState()
+        return None
+
+    def __getstate__(self):   # FreeCAD < 1.0
+        return None
+
+    def __setstate__(self, state):
+        self.resetTraceState()
+
+    def resetTraceState(self):
+        self.lastRefIdx = []
+        self.iter = 0
+        self.lastObject = None
 
     def redrawRay(self, fp):
         hitname = 'HitsFrom' + fp.Label
@@ -434,7 +453,10 @@ class RayWorker:
                 firstLine = Part.makeLine(
                     ppos, ppos + pdir * current_length / pdir.Length)
 
+                # every initial ray starts fresh: no refractive index history and
+                # no 'last object hit' (used by semi transparent mirrors)
                 self.lastRefIdx = []
+                self.lastObject = None
 
                 try:
                     # energy dynamisch übergeben anstatt fest '100'
