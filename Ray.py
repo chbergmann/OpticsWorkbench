@@ -343,7 +343,13 @@ class RayWorker:
             ray_placement_matrix *= fp.Placement.Matrix
             for line in linearray:
                 line.transformShape(ray_placement_matrix)
+        placement_before = fp.Placement
         fp.Shape = Part.makeCompound(linearray)
+        if fp.Placement != placement_before:
+            # Outside a recompute (e.g. a macro calling execute() directly) FreeCAD
+            # copies the new shape's placement - identity here - into fp.Placement,
+            # which would move and rotate the ray. Put the placement back.
+            fp.Placement = placement_before
         if fp.Power == False:
             fp.ViewObject.LineColor = (0.5, 0.5, 0.0)
         else:
