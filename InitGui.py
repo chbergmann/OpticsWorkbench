@@ -41,7 +41,8 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'Mirror'), 
             QT_TRANSLATE_NOOP('Workbench', 'Grating'), 
             QT_TRANSLATE_NOOP('Workbench', 'Absorber'), 
-            QT_TRANSLATE_NOOP('Workbench', 'Lens')]
+            QT_TRANSLATE_NOOP('Workbench', 'Lens'),
+            QT_TRANSLATE_NOOP('Workbench', 'Dichroic')]
         actions = [QT_TRANSLATE_NOOP('Workbench', 'Off'), QT_TRANSLATE_NOOP('Workbench', 'Start')]
         analysis= [QT_TRANSLATE_NOOP('Workbench', 'RayHits'), QT_TRANSLATE_NOOP('Workbench', 'EnergyDensity'), QT_TRANSLATE_NOOP('Workbench', 'Hits2CSV')]
         separator = ['Separator']

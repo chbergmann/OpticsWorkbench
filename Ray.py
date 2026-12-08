@@ -493,12 +493,17 @@ class RayWorker:
             if not isRelevantOptic(fp, optobj):
                 continue
             matrix = optobj.getGlobalPlacement().Matrix
+            coated = getCoatedElements(optobj)
             parts = []
             for obj in optobj.Base:
                 shape = obj.Shape  # every access to .Shape makes a copy: do it once
                 wire_only = len(shape.Solids) == 0 and len(shape.Shells) == 0
-                edges = [(e, e.BoundBox) for e in shape.Edges] if wire_only else []
-                faces = [(f, f.BoundBox, f.Surface) for f in shape.Faces]
+                # obj.Shape already contains obj.Placement; this adds the containers above it
+                to_global = obj.getGlobalPlacement().multiply(obj.Placement.inverse()).Matrix
+                edges = [(e, e.BoundBox, isCoated(coated, e, to_global))
+                         for e in shape.Edges] if wire_only else []
+                faces = [(f, f.BoundBox, f.Surface, isCoated(coated, f, to_global))
+                         for f in shape.Faces]
                 parts.append((shape.BoundBox, edges, faces))
             cache.append((optobj, matrix, matrix.inverse(), parts))
         return cache
@@ -520,7 +525,7 @@ class RayWorker:
                 if not (obj_boundbox.isValid() and obj_boundbox.intersect(origin, dir)):
                     continue
 
-                for edge, edge_bb in edges:
+                for edge, edge_bb, edge_coated in edges:
                     # get a normal to the plane where the edge is lying in
                     if (len(edge.Vertexes) == 2):
                         edgedir = PointVec(edge.Vertexes[1]) - PointVec(edge.Vertexes[0])
@@ -545,9 +550,9 @@ class RayWorker:
                                     vert.transformShape(optobj_placement_matrix)
                                     gedge = edge.copy()
                                     gedge.transformShape(optobj_placement_matrix)
-                                    isec_parts.append((gedge, PointVec(vert)))
+                                    isec_parts.append((gedge, PointVec(vert), edge_coated))
 
-                for face, face_bb, surface in faces:
+                for face, face_bb, surface, face_coated in faces:
                     if not face_bb.intersect(origin, dir):
                         continue
                     isec = optobj_line.Curve.intersect(surface)
@@ -574,7 +579,7 @@ class RayWorker:
                         p.transform(optobj_placement_matrix)
                         gface = face.copy()
                         gface.transformShape(optobj_placement_matrix)
-                        isec_parts.append((gface, PointVec(p)))
+                        isec_parts.append((gface, PointVec(p), face_coated))
 
             if len(isec_parts) > 0:
                 isec_struct.append((optobj, isec_parts))
@@ -755,7 +760,7 @@ class RayWorker:
             for ipoints in isec[1]:
                 dist = ipoints[1] - origin
                 if dist.Length <= nearest.Length + EPSILON:
-                    np = (ipoints[1], ipoints[0], isec[0])
+                    np = (ipoints[1], ipoints[0], isec[0], ipoints[2] if len(ipoints) > 2 else False)
                     if abs(dist.Length - nearest.Length) < EPSILON:
                         if isec[0].OpticalType == 'absorber':
                             nearest_parts = [np]
@@ -771,7 +776,7 @@ class RayWorker:
 
         dNewRays = []  # Collects all new ray directions
         for np in nearest_parts:
-            (neworigin, nearest_part, nearest_obj) = np
+            (neworigin, nearest_part, nearest_obj, nearest_coated) = np
             shortline = Part.makeLine(origin, neworigin)
 
             if isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics:
@@ -827,6 +832,36 @@ class RayWorker:
 
                 dNewRays.append((newray, P_pass))            
 
+            elif nearest_obj.OpticalType == 'dichroic':
+                # Each new ray gets its own copy of the refractive index history:
+                # the reflected ray stays in the medium it came from.
+                stack_before = list(self.lastRefIdx)
+                n_incident = stack_before[-1] if stack_before else 1
+                inside = self.isInsideLens(isec_struct, origin, nearest_obj)
+                (newray, totalReflection) = self.traceLens(fp, nearest_obj, ray1, normal, isec_struct, origin)
+                stack_after = list(self.lastRefIdx)
+                self.lastRefIdx = list(stack_before)
+
+                if totalReflection:
+                    dNewRays.append((newray, energy, stack_before))
+                elif nearest_coated:
+                    sin_incidence = n_incident * normal.cross(ray1).Length
+                    T = OpticalObject.dichroic_transmission(nearest_obj, fp.Wavelength, sin_incidence)
+                    P_t = energy * T * nearest_obj.Transparency / 100
+                    P_r = energy * (1 - T)
+                    if P_t > EPSILON:
+                        dNewRays.append((newray, P_t, stack_after))
+                    if P_r > EPSILON:
+                        dNewRays.append((self.mirror(dRay, normal), P_r, stack_before))
+                else:
+                    # uncoated face: behaves like a lens surface
+                    if inside:
+                        P_pass = energy
+                    elif P_reflect > EPSILON:
+                        dNewRays.append((self.mirror(dRay, normal), P_reflect, stack_before))
+                    if P_pass > EPSILON:
+                        dNewRays.append((newray, P_pass, stack_after))
+
             elif nearest_obj.OpticalType == 'grating':
                 (newray, totalReflection) = self.traceGrating(
                     fp, nearest_obj, ray1, normal, isec_struct, origin)
@@ -864,12 +899,15 @@ class RayWorker:
                 neworigin - dNewRay[0] * current_length / dNewRay[0].Length)
                 
             # Den neuen Strahl samt Energie und der neuen aufsummierten Distanz an die Rekursion übergeben
-            newlines.append((nl, next_energy, new_total_flown))
+            newlines.append((nl, next_energy, new_total_flown,
+                             dNewRay[2] if len(dNewRay) > 2 else None))
 
         self.lastObject = nearest_obj
 
         for line in newlines:
-            ret.extend(self.traceRay(fp, line))
+            if line[3] is not None:
+                self.lastRefIdx = list(line[3])
+            ret.extend(self.traceRay(fp, line[:3]))
 
         return ret
 
@@ -1050,6 +1088,53 @@ def isOnFace(face, surface, point):
     except Exception:
         pass
     return Part.Vertex(point).distToShape(face)[0] < EPSILON
+
+
+def getCoatedElements(optobj):
+    '''None if optobj has no coating, "all" if every face is coated, otherwise
+    a list of signatures (type, global centre of mass, area or length) of the
+    coated faces/edges. Matching by geometry instead of by name works no matter
+    which object the link points to (e.g. a PartDesign feature inside the Body
+    that is the Base).'''
+    if getattr(optobj, 'OpticalType', '') != 'dichroic':
+        return None
+    links = getattr(optobj, 'CoatedFaces', [])
+    if not links:
+        return 'all'
+    signatures = []
+    for obj, subs in links:
+        if isinstance(subs, str):
+            subs = [subs]
+        to_global = obj.getGlobalPlacement().Matrix
+        for sub in subs:
+            try:
+                element = Part.getShape(obj, sub, needSubElement=True, transform=False)
+            except Exception:
+                continue
+            if element.isNull():
+                continue
+            signatures.append(elementSignature(element.transformed(to_global)))
+    return signatures
+
+
+def elementSignature(shape):
+    if shape.ShapeType == 'Face':
+        return ('Face', shape.CenterOfMass, shape.Area)
+    return (shape.ShapeType, shape.CenterOfMass, shape.Length)
+
+
+def isCoated(coated, element, to_global):
+    '''element: face or edge of a Base shape; to_global: matrix to global coordinates'''
+    if coated is None:
+        return False
+    if coated == 'all':
+        return True
+    kind, centre, size = elementSignature(element.transformed(to_global))
+    for kind2, centre2, size2 in coated:
+        if (kind == kind2 and (centre - centre2).Length < 1e-5
+                and abs(size - size2) <= 1e-6 * max(size, size2) + 1e-9):
+            return True
+    return False
 
 
 def isOpticalObject(obj):
