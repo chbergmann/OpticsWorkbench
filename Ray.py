@@ -161,7 +161,15 @@ class RayWorker:
     def execute(self, fp):
         '''Do something when doing a recomputation, this method is mandatory'''
         self.addNewProperties(fp)
-        self.redrawRay(fp)
+        # Geometry does not change while a ray is traced, so collect the
+        # optical elements (and copies of their shapes) once per recompute
+        # instead of once per ray segment.
+        self._opticsCache = self.buildOpticsCache(fp)
+        try:
+            self.redrawRay(fp)
+        finally:
+            # never keep shapes in the proxy: it gets serialized with the document
+            self.__dict__.pop('_opticsCache', None)
 
     def onChanged(self, fp, prop):
         '''Do something when a property has changed'''
@@ -476,74 +484,100 @@ class RayWorker:
 
         return linearray
 
+    def buildOpticsCache(self, fp):
+        '''Collect the optical elements relevant for this ray together with their
+        placement and pre-extracted geometry (shapes, faces, edges, bounding boxes).'''
+        doc = fp.Document if fp.Document else activeDocument()
+        cache = []
+        for optobj in doc.Objects:
+            if not isRelevantOptic(fp, optobj):
+                continue
+            matrix = optobj.getGlobalPlacement().Matrix
+            parts = []
+            for obj in optobj.Base:
+                shape = obj.Shape  # every access to .Shape makes a copy: do it once
+                wire_only = len(shape.Solids) == 0 and len(shape.Shells) == 0
+                edges = [(e, e.BoundBox) for e in shape.Edges] if wire_only else []
+                faces = [(f, f.BoundBox, f.Surface) for f in shape.Faces]
+                parts.append((shape.BoundBox, edges, faces))
+            cache.append((optobj, matrix, matrix.inverse(), parts))
+        return cache
+
     def getIntersections(self, fp, line):
         '''returns [(OpticalObject, [(edge/face, intersection point)] )]'''
+        cache = getattr(self, '_opticsCache', None)
+        if cache is None:
+            cache = self.buildOpticsCache(fp)
+
         isec_struct = []
-        for optobj in activeDocument().Objects:
-            if isRelevantOptic(fp, optobj):
-                # transform ray to optobj coordinate to prevent transforming all shapes to global coordinate
-                optobj_placement_matrix = optobj.getGlobalPlacement().Matrix
-                optobj_line = line.transformed(optobj_placement_matrix.inverse())
-                origin = PointVec(optobj_line.Vertexes[0])
-                dir = PointVec(optobj_line.Vertexes[1]) - origin
-                isec_parts = []
-                for obj in optobj.Base:
-                    obj_boundbox = obj.Shape.BoundBox
-                    if obj_boundbox.isValid() and obj_boundbox.intersect(origin, dir):
-                        if len(obj.Shape.Solids) == 0 and len(
-                                obj.Shape.Shells) == 0:
-                            for edge in obj.Shape.Edges:
-                                # get a normal to the plane where the edge is lying in
-                                if (len(edge.Vertexes) == 2):
-                                    edgedir = PointVec(
-                                        edge.Vertexes[1]) - PointVec(
-                                            edge.Vertexes[0])
-                                else:
-                                    # workaround for circles
-                                    edgedir = edge.valueAt(0) - edge.valueAt(
-                                        0.5)
+        for optobj, optobj_placement_matrix, inverse_matrix, parts in cache:
+            # transform ray to optobj coordinate to prevent transforming all shapes to global coordinate
+            optobj_line = line.transformed(inverse_matrix)
+            origin = PointVec(optobj_line.Vertexes[0])
+            dir = PointVec(optobj_line.Vertexes[1]) - origin
+            isec_parts = []
+            for obj_boundbox, edges, faces in parts:
+                if not (obj_boundbox.isValid() and obj_boundbox.intersect(origin, dir)):
+                    continue
 
-                                normal = dir.cross(edgedir)
-                                if normal.Length > EPSILON:
-                                    plane = Part.Plane(origin, normal)
-                                    isec = optobj_line.Curve.intersect2d(
-                                        edge.Curve, plane)
-                                    if isec:
-                                        for p in isec:
-                                            p2 = plane.value(p[0], p[1])
-                                            dist = p2 - origin
-                                            vert = Part.Vertex(p2)
-                                            if dist.Length > EPSILON and vert.distToShape(
-                                                    edge
-                                            )[0] < EPSILON and vert.distToShape(
-                                                    optobj_line)[0] < EPSILON:
-                                                # transform edge and ray back to global coordinate
-                                                vert.transformShape(optobj_placement_matrix)
-                                                p2 = PointVec(vert)
-                                                edge.transformShape(optobj_placement_matrix)
-                                                isec_parts.append((edge, p2))
+                for edge, edge_bb in edges:
+                    # get a normal to the plane where the edge is lying in
+                    if (len(edge.Vertexes) == 2):
+                        edgedir = PointVec(edge.Vertexes[1]) - PointVec(edge.Vertexes[0])
+                    else:
+                        # workaround for circles
+                        edgedir = edge.valueAt(0) - edge.valueAt(0.5)
 
-                        for face in obj.Shape.Faces:
-                            if face.BoundBox.intersect(origin, dir):
-                                isec = optobj_line.Curve.intersect(face.Surface)
-                                if isec:
-                                    for p in isec[0]:
-                                        dist = Vector(p.X - origin.x,
-                                                      p.Y - origin.y,
-                                                      p.Z - origin.z)
-                                        vert = Part.Vertex(p)
-                                        if dist.Length > EPSILON and vert.distToShape(
-                                                face
-                                        )[0] < EPSILON and vert.distToShape(
-                                                optobj_line)[0] < EPSILON:
-                                            # transform face and ray back to global coordinate
-                                            p.transform(optobj_placement_matrix)
-                                            face.transformShape(optobj_placement_matrix)
-                                            isec_parts.append(
-                                                (face, PointVec(p)))
+                    normal = dir.cross(edgedir)
+                    if normal.Length > EPSILON:
+                        plane = Part.Plane(origin, normal)
+                        isec = optobj_line.Curve.intersect2d(edge.Curve, plane)
+                        if isec:
+                            for p in isec:
+                                p2 = plane.value(p[0], p[1])
+                                if not isOnSegment(p2, origin, dir):
+                                    continue
+                                if not isInBoundBox(p2, edge_bb):
+                                    continue
+                                vert = Part.Vertex(p2)
+                                if vert.distToShape(edge)[0] < EPSILON:
+                                    # transform edge and ray back to global coordinate
+                                    vert.transformShape(optobj_placement_matrix)
+                                    gedge = edge.copy()
+                                    gedge.transformShape(optobj_placement_matrix)
+                                    isec_parts.append((gedge, PointVec(vert)))
 
-                if len(isec_parts) > 0:
-                    isec_struct.append((optobj, isec_parts))
+                for face, face_bb, surface in faces:
+                    if not face_bb.intersect(origin, dir):
+                        continue
+                    isec = optobj_line.Curve.intersect(surface)
+                    if not isec:
+                        continue
+                    seen = set()
+                    for p in isec[0]:
+                        pv = PointVec(p)
+                        # curve/B-spline intersections often report the same
+                        # point several times: test each point only once
+                        key = (round(pv.x, 6), round(pv.y, 6), round(pv.z, 6))
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        # cheap exact tests first: the point must lie on the ray
+                        # segment and inside the face's bounding box
+                        if not isOnSegment(pv, origin, dir):
+                            continue
+                        if not isInBoundBox(pv, face_bb):
+                            continue
+                        if not isOnFace(face, surface, pv):
+                            continue
+                        # transform face and ray back to global coordinate
+                        p.transform(optobj_placement_matrix)
+                        gface = face.copy()
+                        gface.transformShape(optobj_placement_matrix)
+                        isec_parts.append((gface, PointVec(p)))
+
+            if len(isec_parts) > 0:
+                isec_struct.append((optobj, isec_parts))
 
         return isec_struct
 
@@ -968,6 +1002,54 @@ class RayWorker:
 def PointVec(point):
     '''Converts a Part::Point to a FreeCAD::Vector'''
     return Vector(point.X, point.Y, point.Z)
+
+
+def isOnSegment(point, origin, dir):
+    '''True if point lies on the segment origin..origin+dir, excluding the start point.
+    Same test as the former vert.distToShape(line) < EPSILON and dist > EPSILON,
+    done with vector arithmetic instead of the OpenCASCADE distance solver.'''
+    rel = point - origin
+    if rel.Length <= EPSILON:
+        return False
+    len2 = dir * dir
+    if len2 < EPSILON * EPSILON:
+        return False
+    t = (rel * dir) / len2
+    seglen = math.sqrt(len2)
+    if t * seglen < -EPSILON or (t - 1) * seglen > EPSILON:
+        return False
+    return (rel - dir * t).Length < EPSILON
+
+
+def isInBoundBox(point, bb):
+    tol = EPSILON + 1e-7
+    return (bb.XMin - tol <= point.x <= bb.XMax + tol and
+            bb.YMin - tol <= point.y <= bb.YMax + tol and
+            bb.ZMin - tol <= point.z <= bb.ZMax + tol)
+
+
+def isOnFace(face, surface, point):
+    '''True if a point on the (untrimmed) surface lies inside the trimmed face.'''
+    try:
+        u, v = surface.parameter(point)
+        if face.isPartOfDomain(u, v):
+            return True
+        uper, vper = surface.isUPeriodic(), surface.isVPeriodic()
+        if not (uper or vper):
+            return False
+        # periodic surfaces (cylinders, spheres, revolved B-splines, ...) may report
+        # parameters in a different period than the face uses: try shifting them
+        u0, u1, v0, v1 = surface.bounds()
+        us = [u, u - (u1 - u0), u + (u1 - u0)] if uper else [u]
+        vs = [v, v - (v1 - v0), v + (v1 - v0)] if vper else [v]
+        for uu in us:
+            for vv in vs:
+                if (uu, vv) != (u, v) and face.isPartOfDomain(uu, vv):
+                    return True
+        # still unsure: fall back to the exact (slow) solver
+    except Exception:
+        pass
+    return Part.Vertex(point).distToShape(face)[0] < EPSILON
 
 
 def isOpticalObject(obj):
