@@ -142,13 +142,14 @@ class RayWorker:
             if hasattr(fp, 'Spherical') and fp.Spherical:
                 fp.RayBundleType = 'spherical'
                 
-            if not hasattr(fp, 'SourceEnergy'):
-                fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
-            if not hasattr(fp, 'RadiationPattern'):
-                fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
-            #Schalter für längenabhängige Energie-Visualisierung
-            if not hasattr(fp, 'ScaleLengthByEnergy'):
-                fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
+
+        if not hasattr(fp, 'SourceEnergy'):
+            fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
+        if not hasattr(fp, 'RadiationPattern'):
+            fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
+        #Schalter für längenabhängige Energie-Visualisierung
+        if not hasattr(fp, 'ScaleLengthByEnergy'):
+            fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
 
         if not hasattr(fp, 'IntensityThreshold'):
             fp.addProperty(
@@ -305,7 +306,7 @@ class RayWorker:
         E_start = getattr(fp, 'SourceEnergy', 100.0)
         pattern = getattr(fp, 'RadiationPattern', 'isotropic')
         
-        main_dir = Vector(1, 0, 0) if fp.RadiationPattern == 'dipole' else Vector(0, 0, 1)
+        main_dir = Vector(1, 0, 0) if pattern == 'dipole' else Vector(0, 0, 1)
 
         for (pos, d) in posdirarray:
             # Winkel theta zwischen Strahlrichtung und Hauptachse berechnen
