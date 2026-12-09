@@ -41,9 +41,13 @@ def makeRay(position = Vector(0, 0, 0),
             sourceEnergy=100.0,
             radiationPattern='isotropic',
             scaleLengthByEnergy=False,
-            intensityThreshold=0):
+            intensityThreshold=0,
+            wavelengths=None,
+            wavelengthWeights=None):
     #reload(Ray)
-    '''Python command to create a light ray.'''
+    '''Python command to create a light ray.
+    wavelengths: optional list of wavelengths (nm); every ray is then traced once per wavelength,
+    with the optional relative intensities wavelengthWeights.'''
     name = 'Ray'
     if beamNrColumns * beamNrRows > 1:
         name = 'Beam'
@@ -54,7 +58,11 @@ def makeRay(position = Vector(0, 0, 0),
     fp.Placement.Base = position
     fp.Placement.Rotation = Rotation(Vector(1, 0, 0), direction)
     Ray.RayWorker(fp, power, spherical, beamNrColumns, beamNrRows, beamDistance, hideFirst, maxRayLength, maxNrReflections, wavelength, order, coneAngle, ignoredElements, baseShape, focalPoint, rayBundleType, sourceEnergy, radiationPattern, scaleLengthByEnergy, intensityThreshold)
-    Ray.RayViewProvider(fp.ViewObject)
+    if wavelengths:
+        fp.Wavelengths = list(wavelengths)
+        fp.WavelengthWeights = list(wavelengthWeights or [])
+    if fp.ViewObject:
+        Ray.RayViewProvider(fp.ViewObject)
     recompute()
     return fp
    
@@ -139,7 +147,8 @@ def allOff():
             
         elif Ray.isOpticalObject(obj):
             for a in dir(obj):
-                if a.startswith('HitsFrom') or a.startswith('HitCoordsFrom') or a.startswith('EnergyFrom'):
+                if a.startswith('HitsFrom') or a.startswith('HitCoordsFrom') or a.startswith('EnergyFrom') \
+                        or a.startswith('WavelengthsFrom'):
                     obj.removeProperty(a)
             
     recompute()
@@ -239,6 +248,7 @@ def Hits2CSV():
     sheet.set('D1','Y-axis')
     sheet.set('E1','Z-axis')
     sheet.set('F1','Energy %')
+    sheet.set('G1','Wavelength nm')
     row = 1
     
     coords_per_beam = []
@@ -264,6 +274,14 @@ def Hits2CSV():
                         for e in energy:
                             row += 1
                             sheet.set('F' + str(row), str(e))
+
+                    wavelengthname = 'WavelengthsFrom' + attr[13:]
+                    if hasattr(eachObject, wavelengthname):
+                        row = lastrow
+                        for wl in getattr(eachObject, wavelengthname):
+                            row += 1
+                            sheet.set('G' + str(row), str(wl))
+                    row = lastrow + len(coords_per_beam)
     
     sheet.recompute()
     sheet.ViewObject.doubleClicked()

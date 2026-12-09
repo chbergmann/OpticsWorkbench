@@ -159,7 +159,8 @@ class GaussianBeamWorker(Ray.RayWorker):
     '''A Ray whose source is an elliptical Gaussian laser beam'''
 
     HIDDEN = ['BeamNrColumns', 'BeamNrRows', 'BeamDistance', 'RayBundleType', 'ConeAngle', 'FocalPoint',
-              'Base', 'RadiationPattern', 'ScaleLengthByEnergy', 'HideFirstPart']
+              'Base', 'RadiationPattern', 'ScaleLengthByEnergy', 'HideFirstPart',
+              'Wavelengths', 'WavelengthWeights']
     RESULTS = ['SourceBeam', 'Waists', 'WaistPositions', 'WaistRadii', 'RayleighRanges', 'ProbeResult']
     BY_SPEC = {SPEC_WAIST: ['WaistRadiusY', 'WaistRadiusZ', 'WaistDistanceY', 'WaistDistanceZ'],
                SPEC_DIVERGENCE: ['DivergenceY', 'DivergenceZ', 'DivergenceDefinition'],
@@ -286,6 +287,10 @@ class GaussianBeamWorker(Ray.RayWorker):
                              % (axis, fmt_len(radius), fmt_len(w0)))
         zr = w0 / theta
         return w0, -zr * math.sqrt(max((radius / w0) ** 2 - 1, 0.0)), theta
+
+    def wavelengthList(self, fp):
+        '''a Gaussian beam has one wavelength'''
+        return [(fp.Wavelength, 1.0)]
 
     # ------------------------------------------------------------ tracing
     def traceOne(self, fp, pos_local, dir_local):

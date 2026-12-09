@@ -154,6 +154,17 @@ class RayWorker:
                 'App::PropertyPercent', 'IntensityThreshold', 'Ray',
                 translate('Ray', 'Ray with an intensity below this threshold is no longer simulated')
             ).IntensityThreshold = 0
+
+        if not hasattr(fp, 'Wavelengths'):
+            fp.addProperty(
+                'App::PropertyFloatList', 'Wavelengths', 'Ray',
+                translate('Ray', 'Optional list of wavelengths in nm. If not empty, every ray of this source '
+                          'is traced once for each wavelength (and Wavelength is not used)'))
+        if not hasattr(fp, 'WavelengthWeights'):
+            fp.addProperty(
+                'App::PropertyFloatList', 'WavelengthWeights', 'Ray',
+                translate('Ray', 'Optional relative intensity of each entry of Wavelengths: the energy of a ray '
+                          'is SourceEnergy x weight. Empty or missing entries: 1'))
             
     def onDocumentRestored(self, fp):
         self.addNewProperties(fp)
@@ -200,6 +211,7 @@ class RayWorker:
         hitname = 'HitsFrom' + fp.Label
         hitcoordsname = 'HitCoordsFrom' + fp.Label
         energyname = 'EnergyFrom' + fp.Label
+        wavelengthname = 'WavelengthsFrom' + fp.Label
         for optobj in activeDocument().Objects:
             if hasattr(optobj, hitname):
                 setattr(optobj, hitname, 0)
@@ -207,6 +219,8 @@ class RayWorker:
                 setattr(optobj, hitcoordsname, [])
             if hasattr(optobj, energyname):
                 setattr(optobj, energyname, [])
+            if hasattr(optobj, wavelengthname):
+                setattr(optobj, wavelengthname, [])
 
         try:  # check if the beam has the parameter coneAngle, this is a legacy check.
             coneAngle = float(fp.ConeAngle)
@@ -356,18 +370,35 @@ class RayWorker:
             posdir_energy_array.append((pos, d, energy))
 
         # Array mit Energiewerten übergeben
-        linearray = self.makeInitialRay(fp, posdir_energy_array)
+        # each ray is traced once per wavelength of the source
+        wavelengths = self.wavelengthList(fp)
+        multi = len(getattr(fp, 'Wavelengths', []) or []) > 0
+        linearray = []
+        edgecolors = []
+        try:
+            for wl, weight in wavelengths:
+                self._wavelength = wl
+                items = posdir_energy_array if weight == 1.0 else \
+                    [(p, d, e * weight) for (p, d, e) in posdir_energy_array]
+                lines = self.makeInitialRay(fp, items)
+                linearray.extend(lines)
+                color = wavelengthColor(wl) if fp.Power else (0.5, 0.5, 0.0)
+                edgecolors.extend([color] * sum(len(l.Edges) for l in lines))
+        finally:
+            self._wavelength = None
 
         for line in linearray:
             self.substractPlacement(fp, line)
 
         if sunObj:
             linearray.append(sunObj)
+            edgecolors.extend([edgecolors[0] if edgecolors else (0.5, 0.5, 0.0)] * len(sunObj.Edges))
 
         # additional geometry of special ray types (e.g. a Gaussian beam envelope), in global coordinates
         extras = self.extraGeometry(fp) if fp.Power else []
         for shape in extras:
             self.substractPlacement(fp, shape)
+            edgecolors.extend([edgecolors[0] if edgecolors else (0.5, 0.5, 0.0)] * len(shape.Edges))
         linearray.extend(extras)
 
         # transform global ray coordinate to local
@@ -383,18 +414,31 @@ class RayWorker:
             # copies the new shape's placement - identity here - into fp.Placement,
             # which would move and rotate the ray. Put the placement back.
             fp.Placement = placement_before
+        if fp.ViewObject is None:
+            return
         if fp.Power == False:
             fp.ViewObject.LineColor = (0.5, 0.5, 0.0)
         else:
-            try:
-                rgb = wavelen2rgb(fp.Wavelength)
-            except ValueError:
-                # set color to white if outside of visible range
-                rgb = (255, 255, 255)
-            r = rgb[0] / 255.0
-            g = rgb[1] / 255.0
-            b = rgb[2] / 255.0
-            fp.ViewObject.LineColor = (float(r), float(g), float(b), (0.0))
+            fp.ViewObject.LineColor = wavelengthColor(self.wavelength(fp) if not multi else wavelengths[0][0])
+        # one colour per wavelength: colour every edge (a single entry colours all edges)
+        if hasattr(fp.ViewObject, 'LineColorArray'):
+            if multi and fp.Power and len(edgecolors) == len(fp.Shape.Edges):
+                fp.ViewObject.LineColorArray = edgecolors
+            else:
+                fp.ViewObject.LineColorArray = [fp.ViewObject.LineColor]
+
+    def wavelength(self, fp):
+        '''wavelength (nm) of the ray currently being traced'''
+        wl = getattr(self, '_wavelength', None)
+        return fp.Wavelength if wl is None else wl
+
+    def wavelengthList(self, fp):
+        '''[(wavelength, weight)] to trace: the Wavelengths list, or just Wavelength'''
+        wls = list(getattr(fp, 'Wavelengths', []) or [])
+        if not wls:
+            return [(fp.Wavelength, 1.0)]
+        weights = list(getattr(fp, 'WavelengthWeights', []) or [])
+        return [(wl, weights[i] if i < len(weights) else 1.0) for i, wl in enumerate(wls)]
 
     def extraGeometry(self, fp):
         '''Hook for subclasses: list of shapes in global coordinates added to the ray's shape'''
@@ -631,6 +675,19 @@ class RayWorker:
         setattr(nearest_obj, energyname,
                 getattr(nearest_obj, energyname) + [energy])
 
+        # with a list of Wavelengths, also record the wavelength of each hit
+        if getattr(fp, 'Wavelengths', None):
+            wavelengthname = 'WavelengthsFrom' + fp.Label
+            if not hasattr(nearest_obj, wavelengthname):
+                nearest_obj.addProperty(
+                    'App::PropertyFloatList', wavelengthname,
+                    'OpticalObject',
+                    translate('Ray', 'Wavelengths (nm) of the hits from') + ' ' +
+                    fp.Label + ' (' + translate('Ray', 'read only') + ')')
+                setattr(nearest_obj, wavelengthname, [])
+            setattr(nearest_obj, wavelengthname,
+                    getattr(nearest_obj, wavelengthname) + [self.wavelength(fp)])
+
     def traceLens(self, fp, nearest_obj, ray1, normal, isec_struct, origin):
         if len(self.lastRefIdx) == 0:
             oldRefIdx = 1
@@ -644,7 +701,7 @@ class RayWorker:
 
         if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
-                fp.Wavelength, nearest_obj.Sellmeier)
+                self.wavelength(fp), nearest_obj.Sellmeier)
         else:
             n = nearest_obj.RefractionIndex
 
@@ -677,7 +734,7 @@ class RayWorker:
 
         if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
-                fp.Wavelength, nearest_obj.Sellmeier)
+                self.wavelength(fp), nearest_obj.Sellmeier)
         else:
             n = nearest_obj.RefractionIndex
 
@@ -698,7 +755,7 @@ class RayWorker:
 
         if grating_type == 0:  # reflection grating
             g = self.grating_calculation(grating_type, order,
-                                         fp.Wavelength, lpm, ray1,
+                                         self.wavelength(fp), lpm, ray1,
                                          normal, grating_lines_plane,
                                          oldRefIdx, oldRefIdx)
 
@@ -716,7 +773,7 @@ class RayWorker:
                 # print("enter t-grating 1s " + nearest_obj.Label)
                 # print("old RefIdx: ", oldRefIdx, "new RefIdx: ", newRefIdx)
                 g = self.grating_calculation(grating_type, order,
-                                             fp.Wavelength, lpm, ray1,
+                                             self.wavelength(fp), lpm, ray1,
                                              normal,
                                              grating_lines_plane,
                                              oldRefIdx, newRefIdx)
@@ -727,7 +784,7 @@ class RayWorker:
                 oldRefIdx = n
                 # print("old RefIdx: ", oldRefIdx, "new RefIdx: ", newRefIdx)
                 g = self.grating_calculation(grating_type, order,
-                                             fp.Wavelength, lpm, ray1,
+                                             self.wavelength(fp), lpm, ray1,
                                              normal,
                                              grating_lines_plane,
                                              oldRefIdx, newRefIdx)
@@ -861,7 +918,7 @@ class RayWorker:
                     dNewRays.append((newray, energy, stack_before))
                 elif nearest_coated:
                     sin_incidence = n_incident * normal.cross(ray1).Length
-                    T = OpticalObject.dichroic_transmission(nearest_obj, fp.Wavelength, sin_incidence)
+                    T = OpticalObject.dichroic_transmission(nearest_obj, self.wavelength(fp), sin_incidence)
                     P_t = energy * T * nearest_obj.Transparency / 100
                     P_r = energy * (1 - T)
                     if P_t > EPSILON:
@@ -1050,6 +1107,15 @@ class RayWorker:
                     return len(isec[1]) % 2 == 1
 
         return False
+
+
+def wavelengthColor(wavelength):
+    '''RGB colour (0..1) of a wavelength in nm; white outside the visible range'''
+    try:
+        rgb = wavelen2rgb(wavelength)
+    except ValueError:
+        rgb = (255, 255, 255)
+    return (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
 
 
 def PointVec(point):
