@@ -364,6 +364,12 @@ class RayWorker:
         if sunObj:
             linearray.append(sunObj)
 
+        # additional geometry of special ray types (e.g. a Gaussian beam envelope), in global coordinates
+        extras = self.extraGeometry(fp) if fp.Power else []
+        for shape in extras:
+            self.substractPlacement(fp, shape)
+        linearray.extend(extras)
+
         # transform global ray coordinate to local
         if fp.Parents:
             ray_placement_matrix = fp.getGlobalPlacement().inverse().Matrix
@@ -389,6 +395,10 @@ class RayWorker:
             g = rgb[1] / 255.0
             b = rgb[2] / 255.0
             fp.ViewObject.LineColor = (float(r), float(g), float(b), (0.0))
+
+    def extraGeometry(self, fp):
+        '''Hook for subclasses: list of shapes in global coordinates added to the ray's shape'''
+        return []
 
     def substractPlacement(self, fp, obj):
         r2 = Rotation(fp.Placement.Rotation)
@@ -779,8 +789,13 @@ class RayWorker:
             (neworigin, nearest_part, nearest_obj, nearest_coated) = np
             shortline = Part.makeLine(origin, neworigin)
 
-            if isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics:
+            # helper rays (e.g. parabasal rays of a Gaussian beam) are not counted as hits
+            if (isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics
+                    and not getattr(self, '_helperRays', False)):
                 self.collectStatistics(fp, nearest_obj, neworigin, energy)
+            hitlog = getattr(self, '_hitlog', None)
+            if hitlog is not None:
+                hitlog.append((Vector(neworigin), nearest_obj.Label))
 
             # if fp.HideFirstPart == False or first == False:
             # When it is the first part that shall be hidden, linearray[-1]
