@@ -85,6 +85,7 @@ class LensWorker(OpticalObjectWorker):
             'Sellmeier',
             'Lens',
             'Sellmeier coefficients. [B1, B2, B3, C1, C2, C3]\n C1, C2, C3 in (nm)².\n' +
+            'Any number of terms: [B1, .., Bk, C1, .., Ck].\n' +
             translate('Lens', 'Usually noted in (µm)² in literature,') + '\n (µm)²=10⁶(nm)².')
 
         material_names = list(getMaterials())
@@ -106,6 +107,7 @@ class LensWorker(OpticalObjectWorker):
     def onDocumentRestored(self, fp):   
         # backwards compatiblity
         self.addNewPoperties(fp)
+        updateMaterialList(self, fp)
 
     def onChanged(self, fp, prop):
         if not self.update:
@@ -172,6 +174,7 @@ class GratingWorker(LensWorker):
     def onDocumentRestored(self, fp):
         # backwards compatiblity
         self.addNewPoperties(fp)
+        updateMaterialList(self, fp)
 
     def onChanged(self, fp, prop):
         if not self.update:
@@ -285,6 +288,7 @@ class DichroicWorker(LensWorker):
     def onDocumentRestored(self, fp):
         self.addNewPoperties(fp)
         self.addDichroicProperties(fp)
+        updateMaterialList(self, fp)
 
 
 def dichroic_transmission(fp, wavelength, sin_incidence=None):
@@ -393,6 +397,25 @@ class OpticalObjectViewProvider:
         return None
 
 
+def updateMaterialList(worker, fp):
+    '''Objects saved with an older material list only offer those materials in
+    their Material drop-down: refresh the list, keeping the selection and the
+    Sellmeier / RefractionIndex values unchanged.'''
+    if not hasattr(fp, 'Material'):
+        return
+    names = list(getMaterials())
+    if list(fp.getEnumerationsOfProperty('Material') or []) == names:
+        return
+    current = fp.Material
+    old_update = getattr(worker, 'update', True)
+    worker.update = False
+    try:
+        fp.Material = names
+        fp.Material = current if current in names else '?'
+    finally:
+        worker.update = old_update
+
+
 def getMaterials():
     # https://refractiveindex.info/, from glass-spec-sheets directly or fitted with lambda-n data
     return {
@@ -422,15 +445,52 @@ def getMaterials():
         # 'Sapphire':          (0, 0, 0, 0, 0, 0),
         # 'Cubic zirconia':    (0, 0, 0, 0, 0, 0),
         # 'Diamond':           (0, 0, 0, 0, 0, 0),
+        # --- added: coefficients from the refractiveindex.info database, C converted to nm^2 ---
+        # CDGM Zemax catalog 2022-06
+        'H-K9L (CDGM, "K9")':                          (0.614555251, 0.656775017, 1.02699346, 14598.7884, 2877.69588, 107653051),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NBAK4':                                       (1.28834642, 0.132817724, 0.945395373, 7799.80626, 31563.1177, 105965875),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NK5':                                         (1.08511833, 0.199562005, 0.930511663, 6610.99503, 24110.866, 111982777),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NF2':                                         (1.39757037, 0.159201403, 1.2686543, 9959.06143, 54693.1752, 119248346),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NLAK22':                                      (1.14229781, 0.535138441, 1.04088385, 5857.78594, 19854.6147, 100834017),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NSF5':                                        (1.52481889, 0.187085527, 1.42729015, 11254.756, 58899.5392, 129141675),
+        # SCHOTT Zemax catalog 2017-01-20b
+        'NSF57':                                       (1.87543831, 0.37375749, 2.30001797, 14174.9518, 64050.9927, 177389795),
+        # Sellmeier fit (400-700 nm) to NIKON/Hikari Zemax catalog 2017-11
+        'E-BAF11 (Hikari)':                            (1.63560652743, 0.083303309255, 1.0139340571, 10056.4286896, 47453.935981, 106081046.765),
+        # Malitson 1965 (same as "Quartz")
+        'UV fused silica':                             (0.6961663, 0.4079426, 0.8974794, 4679.14825849, 13512.063074, 97934002.5379),
+        # Malitson 1963
+        'CaF2':                                        (0.5675888, 0.4710914, 3.8484723, 2526.4299876, 10078.3328028, 1200555972.92),
+        # Malitson & Dodge 1972
+        'Sapphire (ordinary ray)':                     (1.4313493, 0.65054713, 5.3414021, 5279.92610161, 14238.2647056, 325017834.119),
+        # Dodge 1984
+        'MgF2 (ordinary ray)':                         (0.48755108, 0.39875031, 2.3120353, 1882.17839745, 8951.88847194, 566135591.309),
+        # Connolly 1979 / Tatian 1984
+        'ZnSe (> 540 nm)':                             (4.45813734, 0.467216334, 2.8956629, 40344.6805472, 153171.389576, 2221822368.58),
+        # Daimon & Masumura 2007
+        'Water (20 C)':                                (0.5684027565, 0.1726177391, 0.02086189578, 0.1130748688, 5101.829712, 18211.53936, 26207.22293, 10697927.21),
+        # Sultanova et al. 2009
+        'Polystyrene':                                 (1.4435, 20216),
+        # Sigma-Aldrich 182389: n20/D 1.49 (isotactic)
+        'Polypropylene (n=1.49, no dispersion data)':  (1.2201, 0),
     }
 
 
+def hasSellmeier(sellmeier):
+    '''True if sellmeier holds [B1..Bk, C1..Ck] coefficients (any number k of terms)'''
+    return len(sellmeier) >= 2 and len(sellmeier) % 2 == 0
+
+
 def refraction_index_from_sellmeier(wavelength, sellmeier):
-    b1, b2, b3, c1, c2, c3 = sellmeier
-    l = wavelength
-    n = math.sqrt(1 + b1*l**2/(l**2 - c1) + b2*l**2 /
-                  (l**2 - c2) + b3*l**2/(l**2 - c3))
-    return n
+    '''n at wavelength (nm) from Sellmeier coefficients [B1, .., Bk, C1, .., Ck], C in nm^2'''
+    k = len(sellmeier) // 2
+    l2 = wavelength ** 2
+    return math.sqrt(1 + sum(b * l2 / (l2 - c) for b, c in zip(sellmeier[:k], sellmeier[k:])))
 
 
 class OpticalMirror():

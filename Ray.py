@@ -632,7 +632,7 @@ class RayWorker:
         else:
             newRefIdx = self.lastRefIdx[len(self.lastRefIdx) - 2]
 
-        if len(nearest_obj.Sellmeier) == 6:
+        if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
                 fp.Wavelength, nearest_obj.Sellmeier)
         else:
@@ -665,7 +665,7 @@ class RayWorker:
         else:
             newRefIdx = self.lastRefIdx[len(self.lastRefIdx) - 2]
 
-        if len(nearest_obj.Sellmeier) == 6:
+        if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
                 fp.Wavelength, nearest_obj.Sellmeier)
         else:
