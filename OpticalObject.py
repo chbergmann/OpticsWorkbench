@@ -7,6 +7,7 @@ __license__ = 'LGPL 3.0'
 __doc__ = 'Declare your FreeCAD objects to be optical mirrors, lenses or absorbers'
 
 import os
+import json
 import FreeCADGui as Gui
 import FreeCAD
 import math
@@ -377,6 +378,22 @@ class OpticalObjectViewProvider:
         '''Return a list of objects that will be modified by this feature'''
         return self.Object.Base
 
+    def doubleClicked(self, vobj):
+        '''Double click on a lens, grating or dichroic opens the material editor'''
+        if not isMaterialObject(vobj.Object):
+            return False
+        import MaterialEditor
+        MaterialEditor.openMaterialManager([vobj.Object])
+        return True
+
+    def setupContextMenu(self, vobj, menu):
+        if not isMaterialObject(vobj.Object):
+            return
+        from PySide import QtGui
+        action = QtGui.QAction(translate('Material', 'Edit material…'), menu)
+        action.triggered.connect(lambda: __import__('MaterialEditor').openMaterialManager([vobj.Object]))
+        menu.addAction(action)
+
     def onDelete(self, feature, subelements):
         '''Here we can do something when the feature will be deleted'''
         return True
@@ -397,16 +414,17 @@ class OpticalObjectViewProvider:
         return None
 
 
-def updateMaterialList(worker, fp):
+def updateMaterialList(worker, fp, select=None):
     '''Objects saved with an older material list only offer those materials in
     their Material drop-down: refresh the list, keeping the selection and the
-    Sellmeier / RefractionIndex values unchanged.'''
+    Sellmeier / RefractionIndex values unchanged. A material that no longer
+    exists becomes '?' (custom), keeping its coefficients.'''
     if not hasattr(fp, 'Material'):
         return
     names = list(getMaterials())
-    if list(fp.getEnumerationsOfProperty('Material') or []) == names:
+    current = select if select is not None else fp.Material
+    if list(fp.getEnumerationsOfProperty('Material') or []) == names and current == fp.Material:
         return
-    current = fp.Material
     old_update = getattr(worker, 'update', True)
     worker.update = False
     try:
@@ -417,6 +435,95 @@ def updateMaterialList(worker, fp):
 
 
 def getMaterials():
+    '''All materials: name -> Sellmeier coefficients [B1, .., Bk, C1, .., Ck] (C in nm²).
+    Built-in materials first, then the user's own materials (see the Material manager).'''
+    materials = dict(getBuiltinMaterials())
+    for name, data in getUserMaterials().items():
+        if name not in materials:
+            materials[name] = tuple(data['sellmeier'])
+    return materials
+
+
+def userMaterialsPath():
+    '''User materials live in the FreeCAD user data folder, outside the workbench,
+    so they survive updates of the workbench.'''
+    return os.path.join(FreeCAD.getUserAppDataDir(), 'OpticsWorkbench', 'materials.json')
+
+
+def getUserMaterials():
+    '''name -> {'sellmeier': [...], 'source': str} for the user's own materials'''
+    path = userMaterialsPath()
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as ex:
+        FreeCAD.Console.PrintWarning('Optics: cannot read %s: %s\n' % (path, ex))
+        return {}
+    result = {}
+    for name, entry in data.get('materials', {}).items():
+        coeffs = entry.get('sellmeier', [])
+        if hasSellmeier(coeffs):
+            result[name] = {'sellmeier': [float(c) for c in coeffs], 'source': str(entry.get('source', ''))}
+    return result
+
+
+def saveUserMaterials(materials):
+    '''materials: name -> {'sellmeier': [...], 'source': str}'''
+    path = userMaterialsPath()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'version': 1, 'materials': materials}, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def isMaterialObject(obj):
+    return (hasattr(obj, 'Material') and hasattr(obj, 'Sellmeier')
+            and isinstance(getattr(obj, 'Proxy', None), LensWorker))
+
+
+def applyMaterial(obj, name, sellmeier):
+    '''Give a lens / grating / dichroic the material `name` (or '?' for custom
+    coefficients) with the given Sellmeier coefficients.'''
+    worker = obj.Proxy
+    old_update = getattr(worker, 'update', True)
+    worker.update = False
+    try:
+        updateMaterialList(worker, obj)
+        obj.Material = name if name in obj.getEnumerationsOfProperty('Material') else '?'
+        obj.Sellmeier = list(sellmeier)
+        obj.RefractionIndex = refraction_index_from_sellmeier(580, sellmeier)
+    finally:
+        worker.update = old_update
+    obj.touch()
+
+
+def refreshMaterialObjects(renamed=None, updated=None):
+    '''After materials were added, renamed, changed or deleted: refresh the Material
+    drop-down of every lens / grating / dichroic in the open documents.
+    renamed: {old name: new name}; updated: names whose coefficients changed and
+    should be copied into the objects using them. Returns the objects changed.'''
+    renamed = renamed or {}
+    updated = set(updated or [])
+    materials = getMaterials()
+    changed = []
+    for doc in FreeCAD.listDocuments().values():
+        for obj in doc.Objects:
+            if not isMaterialObject(obj):
+                continue
+            name = renamed.get(obj.Material, obj.Material)
+            updateMaterialList(obj.Proxy, obj, select=name)
+            if name in updated and name in materials:
+                applyMaterial(obj, name, materials[name])
+                changed.append(obj)
+            elif name != obj.Material:
+                changed.append(obj)
+    return changed
+
+
+def getBuiltinMaterials():
     # https://refractiveindex.info/, from glass-spec-sheets directly or fitted with lambda-n data
     return {
         '?':                 (0, 0, 0, 0, 0, 0),
