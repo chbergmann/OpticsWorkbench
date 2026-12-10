@@ -184,6 +184,20 @@ def makeGrating(base=[], RefractionIndex=1, material='', lpm = 500, GratingType 
     recompute()
     return fp
 
+def makeDichroic(base=[], coatedFaces=[], filterType='longpass', edgeWavelength=500,
+                 centerWavelength=550, bandwidth=50, transitionWidth=0,
+                 passTransmission=100, blockTransmission=0, effectiveIndex=0, designAngle=45,
+                 material='NBK7/Window glass', RefractionIndex=1, collectStatistics=False):
+    '''All FreeCAD objects in base form a dichroic mirror / filter: a refractive substrate whose
+    coatedFaces (list of (object, 'FaceN')) split rays by wavelength. Empty coatedFaces: all faces coated.'''
+    fp = activeDocument().addObject('Part::FeaturePython', 'Dichroic')
+    OpticalObject.DichroicWorker(fp, base, coatedFaces, filterType, edgeWavelength, centerWavelength,
+                                 bandwidth, transitionWidth, passTransmission, blockTransmission,
+                                 effectiveIndex, designAngle, RefractionIndex, material, collectStatistics)
+    OpticalObject.OpticalObjectViewProvider(fp.ViewObject)
+    recompute()
+    return fp
+
 def isRay(obj):
     return hasattr(obj, 'Power') and hasattr(obj, 'BeamNrColumns')
 

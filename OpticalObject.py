@@ -198,6 +198,143 @@ class GratingWorker(LensWorker):
         self.update = True
 
 
+class DichroicWorker(LensWorker):
+    '''A refractive substrate (like a lens) with one or more coated faces that act
+    as a wavelength-selective (dichroic) filter: at a coated face every ray is split
+    into a transmitted (refracted) part and a reflected part.'''
+
+    FILTER_TYPES = ['longpass', 'shortpass', 'bandpass', 'bandstop']
+
+    def __init__(self,
+                 fp,    # an instance of Part::FeaturePython
+                 base=[],
+                 coatedFaces=[],
+                 filterType='longpass',
+                 edgeWavelength=500,
+                 centerWavelength=550,
+                 bandwidth=50,
+                 transitionWidth=0,
+                 passTransmission=100,
+                 blockTransmission=0,
+                 effectiveIndex=0,
+                 designAngle=45,
+                 RefractionIndex=1,
+                 material='NBK7/Window glass',
+                 collectStatistics=False,
+                 transparency=100,
+                 reflectionRate=0):
+        super().__init__(fp, base, RefractionIndex, material, collectStatistics, transparency, reflectionRate)
+        self.update = False
+        fp.OpticalType = ['mirror', 'absorber', 'lens', 'grating', 'dichroic']
+        fp.OpticalType = 'dichroic'
+        self.addDichroicProperties(fp)
+        fp.CoatedFaces = coatedFaces
+        fp.FilterType = filterType
+        fp.EdgeWavelength = edgeWavelength
+        fp.CenterWavelength = centerWavelength
+        fp.Bandwidth = bandwidth
+        fp.TransitionWidth = transitionWidth
+        fp.PassTransmission = passTransmission
+        fp.BlockTransmission = blockTransmission
+        fp.EffectiveIndex = effectiveIndex
+        fp.DesignAngle = designAngle
+        self.update = True
+        fp.Proxy = self
+
+    def addDichroicProperties(self, fp):
+        def add(ptype, name, doc):
+            if not hasattr(fp, name):
+                fp.addProperty(ptype, name, 'Dichroic', doc)
+                return True
+            return False
+
+        # Global link: the coated face may belong to a feature inside a PartDesign
+        # Body or App::Part, which a normal (local scope) link reports as out of scope.
+        if hasattr(fp, 'CoatedFaces') and fp.getTypeIdOfProperty('CoatedFaces') != 'App::PropertyLinkSubListGlobal':
+            value = fp.CoatedFaces
+            fp.removeProperty('CoatedFaces')
+            add('App::PropertyLinkSubListGlobal', 'CoatedFaces',
+                translate('Dichroic', 'Faces that carry the dichroic coating. Empty: every face is coated'))
+            fp.CoatedFaces = value
+        add('App::PropertyLinkSubListGlobal', 'CoatedFaces',
+            translate('Dichroic', 'Faces that carry the dichroic coating. Empty: every face is coated'))
+        if add('App::PropertyEnumeration', 'FilterType',
+               translate('Dichroic', 'longpass: transmits long wavelengths, reflects short ones.\n'
+                         'shortpass: transmits short wavelengths, reflects long ones.\n'
+                         'bandpass: transmits CenterWavelength +/- Bandwidth/2, reflects the rest.\n'
+                         'bandstop: reflects CenterWavelength +/- Bandwidth/2, transmits the rest.')):
+            fp.FilterType = self.FILTER_TYPES
+        add('App::PropertyFloat', 'EdgeWavelength',
+            translate('Dichroic', 'Longpass / shortpass: wavelength (nm) at 50% transmission'))
+        add('App::PropertyFloat', 'CenterWavelength',
+            translate('Dichroic', 'Bandpass / bandstop: center wavelength (nm)'))
+        add('App::PropertyFloat', 'Bandwidth',
+            translate('Dichroic', 'Bandpass / bandstop: full width (nm) between the two 50% points'))
+        add('App::PropertyFloat', 'TransitionWidth',
+            translate('Dichroic', 'Steepness of each edge: wavelength span (nm) from 10% to 90% of the transmission step. 0 = ideal step'))
+        add('App::PropertyPercent', 'PassTransmission',
+            translate('Dichroic', 'Transmission (%) in the pass band. The rest is reflected'))
+        add('App::PropertyPercent', 'BlockTransmission',
+            translate('Dichroic', 'Transmission (%) in the reflection (blocked) band. The rest is reflected'))
+        add('App::PropertyFloat', 'EffectiveIndex',
+            translate('Dichroic', 'Effective index of the coating for the angle-of-incidence shift of the edges '
+                      '(typically 1.5 - 2.1). 0 = no angle dependence'))
+        add('App::PropertyFloat', 'DesignAngle',
+            translate('Dichroic', 'Angle of incidence (degrees) at which the edge wavelengths are specified'))
+
+    def onDocumentRestored(self, fp):
+        self.addNewPoperties(fp)
+        self.addDichroicProperties(fp)
+
+
+def dichroic_transmission(fp, wavelength, sin_incidence=None):
+    '''Transmission (0..1) of the coating of dichroic object fp for a ray of the
+    given wavelength (nm). sin_incidence is n*sin(angle of incidence) of the ray in
+    the medium it comes from (an invariant across the coating).'''
+    lam = float(wavelength)
+
+    # Thin-film edges shift to shorter wavelengths with increasing angle of incidence:
+    # lambda(theta) = lambda(0) * sqrt(1 - (sin(theta) / n_eff)^2)
+    neff = getattr(fp, 'EffectiveIndex', 0)
+    if neff and neff > 0 and sin_incidence is not None:
+        def cosfac(s):
+            r = 1 - (s / neff) ** 2
+            return math.sqrt(r) if r > 0 else 0.0
+        design = cosfac(math.sin(math.radians(fp.DesignAngle)))
+        actual = cosfac(min(abs(sin_incidence), neff))
+        if design > 0 and actual > 0:
+            # equivalent to shifting every edge by actual/design
+            lam = lam * design / actual
+
+    width = max(fp.TransitionWidth, 0.0)
+    scale = width / (2 * math.log(9)) if width > 0 else 0.0  # 10%-90% span of a logistic step
+
+    def step(x):
+        '''0 below the edge, 1 above it, 0.5 at the edge'''
+        if scale == 0:
+            return 1.0 if x > 0 else (0.5 if x == 0 else 0.0)
+        z = -x / scale
+        if z > 700:
+            return 0.0
+        return 1.0 / (1.0 + math.exp(z))
+
+    ftype = fp.FilterType
+    if ftype == 'longpass':
+        f = step(lam - fp.EdgeWavelength)
+    elif ftype == 'shortpass':
+        f = step(fp.EdgeWavelength - lam)
+    else:
+        lo = fp.CenterWavelength - fp.Bandwidth / 2
+        hi = fp.CenterWavelength + fp.Bandwidth / 2
+        f = step(lam - lo) * step(hi - lam)
+        if ftype == 'bandstop':
+            f = 1 - f
+
+    tpass = fp.PassTransmission / 100
+    tblock = fp.BlockTransmission / 100
+    return tblock + (tpass - tblock) * f
+
+
 class OpticalObjectViewProvider:
     def __init__(self, vobj):
         '''Set this object to the proxy object of the actual view provider'''
@@ -217,6 +354,9 @@ class OpticalObjectViewProvider:
 
         if self.Object.OpticalType == 'emitter':
             return os.path.join(_icondir_, 'emitter.svg')
+
+        if self.Object.OpticalType == 'dichroic':
+            return os.path.join(_icondir_, 'dichroic.svg')
 
         return os.path.join(_icondir_, 'lens.svg')
 
@@ -409,6 +549,39 @@ class OpticalGrating():
                 'ToolTip': QT_TRANSLATE_NOOP('Grating', 'Declare your FreeCAD objects to be diffraction gratings')}
 
 
+class OpticalDichroic():
+    '''This class will be loaded when the workbench is activated in FreeCAD. You must restart FreeCAD to apply changes in this class'''
+
+    def Activated(self):
+        selection = Gui.Selection.getSelectionEx()
+        Gui.doCommand('import OpticsWorkbench')
+        Gui.doCommand('objects = []')
+        Gui.doCommand('coated = []')
+        for sel in selection:
+            Gui.doCommand(
+                'objects.append(FreeCAD.ActiveDocument.getObject("%s"))' % (sel.ObjectName))
+            for sub in sel.SubElementNames:
+                if sub.startswith('Face') or sub.startswith('Edge'):
+                    Gui.doCommand(
+                        'coated.append((FreeCAD.ActiveDocument.getObject("%s"), "%s"))' % (sel.ObjectName, sub))
+
+        Gui.doCommand('OpticsWorkbench.makeDichroic(objects, coatedFaces=coated)')
+
+    def IsActive(self):
+        if FreeCAD.ActiveDocument:
+            return (True)
+        else:
+            return (False)
+
+    def GetResources(self):
+        return {'Pixmap': os.path.join(_icondir_, 'dichroic.svg'),
+                'Accel': '',  # a default shortcut (optional)
+                'MenuText': QT_TRANSLATE_NOOP('Dichroic', 'Dichroic mirror / filter'),
+                'ToolTip': QT_TRANSLATE_NOOP('Dichroic', 'Declare a FreeCAD object to be a dichroic mirror or filter: '
+                                             'a refractive substrate with a wavelength selective coating. '
+                                             'Select the coated face(s) of the object before clicking.')}
+
+
 class OpticalEmitter():
     '''This class will be loaded when the workbench is activated in FreeCAD. You must restart FreeCAD to apply changes in this class'''
 
@@ -446,3 +619,4 @@ Gui.addCommand('Mirror', OpticalMirror())
 Gui.addCommand('Absorber', OpticalAbsorber())
 Gui.addCommand('Lens', OpticalLens())
 Gui.addCommand('Grating', OpticalGrating())
+Gui.addCommand('Dichroic', OpticalDichroic())
