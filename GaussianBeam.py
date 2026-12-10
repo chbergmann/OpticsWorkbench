@@ -477,9 +477,26 @@ class GaussianBeamWorker(Ray.RayWorker):
         pts.append(pts[0])
         return Part.makePolygon(pts)
 
+    def beamAnalysis(self, fp):
+        '''(segments, warnings) of the last recompute of the beam; analysed now if there is none.
+        Used by other objects (wave detectors) so that they need not trace the beam again.'''
+        cached = getattr(self, '_analysis', None)
+        if cached is not None:
+            return cached
+        own = getattr(self, '_opticsCache', None) is None
+        if own:
+            self._opticsCache = self.buildOpticsCache(fp)
+        try:
+            self._analysis = self.analyse(fp)
+        finally:
+            if own:
+                self.__dict__.pop('_opticsCache', None)
+        return self._analysis
+
     def extraGeometry(self, fp):
         try:
             segments, warnings = self.analyse(fp)
+            self._analysis = (segments, warnings)
             self.results(fp, segments, warnings)
         except Exception as ex:
             fp.Waists = [translate('GaussianBeam', 'Error: %s') % ex]
@@ -515,6 +532,7 @@ class GaussianBeamWorker(Ray.RayWorker):
         return shapes
 
     def redrawRay(self, fp):
+        self._analysis = None
         super().redrawRay(fp)
         if fp.ViewObject and fp.Power:
             try:

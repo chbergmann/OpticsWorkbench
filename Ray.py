@@ -538,7 +538,7 @@ class RayWorker:
 
         return linearray
 
-    def buildOpticsCache(self, fp):
+    def buildOpticsCache(self, fp, skip=()):
         '''Collect the optical elements relevant for this ray together with their
         placement and pre-extracted geometry (shapes, faces, edges, bounding boxes).'''
         doc = fp.Document if fp.Document else activeDocument()
@@ -546,19 +546,28 @@ class RayWorker:
         for optobj in doc.Objects:
             if not isRelevantOptic(fp, optobj):
                 continue
+            # objects handled elsewhere (e.g. apertures diffracted by the wave optics module)
+            if skip and (optobj.Name in skip or any(b.Name in skip for b in optobj.Base)):
+                continue
             matrix = optobj.getGlobalPlacement().Matrix
             coated = getCoatedElements(optobj)
             parts = []
             for obj in optobj.Base:
-                shape = obj.Shape  # every access to .Shape makes a copy: do it once
+                # every access to .Shape makes a copy: do it once. Containers (App::Part) have no
+                # Shape attribute of their own in some sessions: Part.getShape works for every object
+                shape = obj.Shape if hasattr(obj, 'Shape') else Part.getShape(obj)
                 wire_only = len(shape.Solids) == 0 and len(shape.Shells) == 0
                 # obj.Shape already contains obj.Placement; this adds the containers above it
                 to_global = obj.getGlobalPlacement().multiply(obj.Placement.inverse()).Matrix
-                edges = [(e, e.BoundBox, isCoated(coated, e, to_global))
+                edges = [(e, exactBoundBox(e), isCoated(coated, e, to_global))
                          for e in shape.Edges] if wire_only else []
-                faces = [(f, f.BoundBox, f.Surface, isCoated(coated, f, to_global))
-                         for f in shape.Faces]
-                parts.append((shape.BoundBox, edges, faces))
+                faces = []
+                for f in shape.Faces:
+                    surface = f.Surface
+                    # planes are intersected analytically (much faster than OpenCASCADE)
+                    plane = (surface.Position, surface.Axis) if isinstance(surface, Part.Plane) else None
+                    faces.append((f, exactBoundBox(f), surface, isCoated(coated, f, to_global), plane))
+                parts.append((exactBoundBox(shape), edges, faces))
             cache.append((optobj, matrix, matrix.inverse(), parts))
         return cache
 
@@ -606,14 +615,25 @@ class RayWorker:
                                     gedge.transformShape(optobj_placement_matrix)
                                     isec_parts.append((gedge, PointVec(vert), edge_coated))
 
-                for face, face_bb, surface, face_coated in faces:
+                for face, face_bb, surface, face_coated, plane in faces:
                     if not face_bb.intersect(origin, dir):
                         continue
-                    isec = optobj_line.Curve.intersect(surface)
-                    if not isec:
-                        continue
+                    if plane is not None:
+                        pos, axis = plane
+                        dn = dir * axis
+                        if abs(dn) < 1e-12 * dir.Length:
+                            continue        # parallel to the plane
+                        t = ((pos - origin) * axis) / dn
+                        if t < 0 or t > 1:
+                            continue
+                        points = [Part.Point(origin + dir * t)]
+                    else:
+                        isec = optobj_line.Curve.intersect(surface)
+                        if not isec:
+                            continue
+                        points = isec[0]
                     seen = set()
-                    for p in isec[0]:
+                    for p in points:
                         pv = PointVec(p)
                         # curve/B-spline intersections often report the same
                         # point several times: test each point only once
@@ -816,6 +836,10 @@ class RayWorker:
             
         # Wir merken uns den genauen Startpunkt dieses Teil-Strahls, um später die Distanz zu messen
         old_origin = line.Vertexes[0].Point
+        # optional log of every segment (start, end, refractive index, energy, object hit at the end),
+        # used by the wave optics module to compute optical path lengths
+        seglog = getattr(self, '_seglog', None)
+        medium = self.lastRefIdx[-1] if self.lastRefIdx else 1.0
         
         nearest = Vector(INFINITY, INFINITY, INFINITY)
         nearest_parts = []
@@ -839,12 +863,16 @@ class RayWorker:
                     nearest = dist
 
         if len(nearest_parts) == 0:
+            if seglog is not None:
+                seglog.append((Vector(old_origin), Vector(line.Vertexes[-1].Point), medium, energy, None))
             return [line]
 
         dNewRays = []  # Collects all new ray directions
         for np in nearest_parts:
             (neworigin, nearest_part, nearest_obj, nearest_coated) = np
             shortline = Part.makeLine(origin, neworigin)
+            if seglog is not None:
+                seglog.append((Vector(origin), Vector(neworigin), medium, energy, nearest_obj.Label))
 
             # helper rays (e.g. parabasal rays of a Gaussian beam) are not counted as hits
             if (isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics
@@ -895,6 +923,7 @@ class RayWorker:
                     dNewRays.append((self.mirror(dRay, normal), P_reflect))
 
             elif nearest_obj.OpticalType == 'lens':
+                self.isInsideLensFast(isec_struct, origin, nearest_obj, nearest_part, neworigin)
                 (newray, totalReflection) = self.traceLens(fp, nearest_obj, ray1, normal, isec_struct, origin)
                 if self.isInsideLens(isec_struct, origin, nearest_obj):
                     P_pass = energy
@@ -909,7 +938,7 @@ class RayWorker:
                 # the reflected ray stays in the medium it came from.
                 stack_before = list(self.lastRefIdx)
                 n_incident = stack_before[-1] if stack_before else 1
-                inside = self.isInsideLens(isec_struct, origin, nearest_obj)
+                inside = self.isInsideLensFast(isec_struct, origin, nearest_obj, nearest_part, neworigin)
                 (newray, totalReflection) = self.traceLens(fp, nearest_obj, ray1, normal, isec_struct, origin)
                 stack_after = list(self.lastRefIdx)
                 self.lastRefIdx = list(stack_before)
@@ -1091,12 +1120,42 @@ class RayWorker:
 
         return nvec
         
+    def isInsideLensFast(self, isec_struct, origin, lens, part, hitpoint):
+        '''Same answer as isInsideLens, usually without OpenCASCADE's point classifier (the slowest
+        step of tracing). Two cheap tests: the number of crossings of the lens surface ahead of origin
+        (odd inside a closed solid), and the direction of the ray against the outward normal of the face
+        it hits (leaving the solid if they point the same way). If they agree that is the answer,
+        otherwise the exact classifier decides. The result is remembered for this ray segment.'''
+        result = None
+        if hasattr(part, 'Surface'):
+            try:
+                count = 0
+                for isec in isec_struct:
+                    if lens == isec[0]:
+                        count = len(isec[1])
+                        break
+                parity = count % 2 == 1
+                uv = part.Surface.parameter(hitpoint)
+                leaving = (hitpoint - origin) * part.normalAt(uv[0], uv[1]) > 0
+                if parity == leaving:
+                    result = parity
+            except Exception:
+                result = None
+        if result is None:
+            self._insideMemo = None
+            result = self.isInsideLens(isec_struct, origin, lens)
+        self._insideMemo = (isec_struct, lens, result)
+        return result
+
     def isInsideLens(self, isec_struct, origin, lens):
+        memo = getattr(self, '_insideMemo', None)
+        if memo is not None and memo[0] is isec_struct and memo[1] is lens:
+            return memo[2]
         lens_placement_matrix = lens.getGlobalPlacement().Matrix
         origin = lens_placement_matrix.inverse().multVec(origin)
         nr_solids = 0
         for b in lens.Base:
-            for sol in b.Shape.Solids:
+            for sol in (b.Shape if hasattr(b, 'Shape') else Part.getShape(b)).Solids:
                 nr_solids += 1
                 if sol.isInside(origin, EPSILON, True):
                     return True
@@ -1138,6 +1197,35 @@ def isOnSegment(point, origin, dir):
     if t * seglen < -EPSILON or (t - 1) * seglen > EPSILON:
         return False
     return (rel - dir * t).Length < EPSILON
+
+
+def exactBoundBox(shape):
+    '''Bounding box from the exact geometry, slightly enlarged.
+    shape.BoundBox can be too small: once a shape has been displayed in the 3D view, OpenCASCADE takes
+    the box from the display mesh, whose vertices miss the extremes of curved faces (by up to the mesh
+    deflection). A ray through such an extreme (e.g. the apex of a thin cylinder) was then rejected.'''
+    try:
+        key = (shape.hashCode(), shape.ShapeType)
+    except Exception:
+        key = None
+    if key is not None and key in _exactBoxes:
+        return FreeCAD.BoundBox(_exactBoxes[key])
+    try:
+        bb = shape.optimalBoundingBox(False, False)
+    except Exception:
+        bb = shape.BoundBox
+    if bb.isValid():
+        bb.enlarge(1e-6 * max(bb.DiagonalLength, 1.0))
+    if key is not None:
+        if len(_exactBoxes) > 100000:
+            _exactBoxes.clear()
+        _exactBoxes[key] = FreeCAD.BoundBox(bb)
+    return bb
+
+
+# exact bounding boxes of the optical elements' shapes, kept between recomputes (the same
+# geometry has the same hash code; a changed shape gets a new one)
+_exactBoxes = {}
 
 
 def isInBoundBox(point, bb):
