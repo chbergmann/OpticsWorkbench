@@ -154,9 +154,9 @@ The FreeCAD objects in parameter Base will act as lenses
 * Select some FreeCAD objects 
 * create Optical Lens  
 Parameters:  
-- `Material`: contains a list with pre defined refraction indexes ans Sellmeier coefficients.
+- `Material`: contains a list with pre defined refraction indexes ans Sellmeier coefficients, plus your own materials. Double click the lens or use [Optical materials](#materials) to create and edit materials.
 - `Refration Index`: has to be provided if no material is selected
-- `Sellmeier`: wavelength dependent refraction index coefficents
+- `Sellmeier`: wavelength dependent refraction index coefficents [B1, .., Bk, C1, .., Ck] with C in nm² (any number of terms)
 - `ReflectionRate`: Percentage of light that is reflected at the surface
 - `Transparency`: Percentage of light that passes through the semi transparent mirror. This is applied after ReflectionRate has been substracted
 - `collectStatistics` see [Statistics](#Statistics) 
@@ -177,6 +177,18 @@ Parameters:
 - `PassTransmission`, `BlockTransmission`: transmission (%) in the pass band and in the blocked band; the rest is reflected
 - `EffectiveIndex`, `DesignAngle`: the edges of real dichroics move to shorter wavelengths with increasing angle of incidence, λ(θ) = λ(0) √(1 − (sin θ / n_eff)²). The edge wavelengths are given at `DesignAngle` (default 45°). `EffectiveIndex` = 0 switches the angle dependence off
 - `Material`, `Sellmeier`, `RefractionIndex`, `Transparency`: substrate, as for [Optical Lens](#optical-lens)
+
+<a id="materials"></a>
+
+### ![Materials](./icons/materials.svg) Optical materials
+Opens the material manager. It also opens with a double click on a lens, grating or dichroic, or with *Edit material…* in its context menu.
+- **New / Duplicate / Delete**, rename by editing the name. Built-in materials (italic) are read only: use *Duplicate* to make an editable copy. Your own materials are saved in `<FreeCAD user data>/OpticsWorkbench/materials.json`, separate from the workbench, and appear in the `Material` list of every lens.
+- **Sellmeier table**: one row per term, n²(λ) = 1 + Σ Bᵢ λ² / (λ² − Cᵢ). *Add term*, *Remove term*, *Constant index…* (B₁ = n² − 1, C₁ = 0). The **C unit** switch shows and accepts C in nm² (as stored), in µm² (glass catalogs, refractiveindex.info formula 2) or as the resonance wavelength λᵢ in µm (refractiveindex.info formula 1); values are converted.
+- **Help key**: explanation of each coefficient, per cell help and tooltips (e.g. the resonance wavelength of a C term and whether it lies in the UV, visible or IR).
+- **Preview**: n at the F, d and C lines, Abbe number, n at any wavelength and a dispersion plot. Warnings for a pole inside the visible range (usually C entered in the wrong unit), negative coefficients and wavelengths where n is undefined.
+- **Apply to …**: gives the selected objects a material or custom coefficients (can be undone). When a material is renamed or its coefficients are changed, the objects using it are updated; when it is deleted, they keep their coefficients (`Material` = `?`). Recompute the rays to see the effect.
+
+![screenshot](./examples/material_manager.png)
 
 ### ![Off](./icons/Anonymous_Lightbulb_Off.svg) Switch off lights
 Switches off all Rays and Beams
