@@ -84,3 +84,11 @@ class OpticsWorkbench (Workbench):
 
 
 Gui.addWorkbench(OpticsWorkbench())
+
+# reconnect objects that lost their code when a document was saved by a FreeCAD without this
+# workbench version (e.g. a Gaussian beam saved by the original Optics workbench)
+try:
+    import Repair
+    Repair.install()
+except Exception as ex:
+    FreeCAD.Console.PrintWarning('Optics workbench: repair of older documents unavailable: %s\n' % ex)
