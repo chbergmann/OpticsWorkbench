@@ -113,9 +113,7 @@ class RayWorker:
             fp.RayBundleType = rayBundleType
 
         fp.Proxy = self
-        self.lastRefIdx = []
-        self.iter = 0
-        self.lastObject = None
+        self.resetTraceState()
 
     def addNewProperties(self, fp):
         # backwards compatiblity
@@ -142,13 +140,14 @@ class RayWorker:
             if hasattr(fp, 'Spherical') and fp.Spherical:
                 fp.RayBundleType = 'spherical'
                 
-            if not hasattr(fp, 'SourceEnergy'):
-                fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
-            if not hasattr(fp, 'RadiationPattern'):
-                fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
-            #Schalter für längenabhängige Energie-Visualisierung
-            if not hasattr(fp, 'ScaleLengthByEnergy'):
-                fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
+
+        if not hasattr(fp, 'SourceEnergy'):
+            fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
+        if not hasattr(fp, 'RadiationPattern'):
+            fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
+        #Schalter für längenabhängige Energie-Visualisierung
+        if not hasattr(fp, 'ScaleLengthByEnergy'):
+            fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
 
         if not hasattr(fp, 'IntensityThreshold'):
             fp.addProperty(
@@ -167,6 +166,27 @@ class RayWorker:
     def onChanged(self, fp, prop):
         '''Do something when a property has changed'''
         pass
+
+    # The proxy only holds temporary tracing state (current refractive index stack,
+    # reflection counter, last object hit). It must not be written to the document:
+    # the last object hit is a FreeCAD object, which cannot be stored as JSON.
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        self.resetTraceState()
+        return None
+
+    def __getstate__(self):   # FreeCAD < 1.0
+        return None
+
+    def __setstate__(self, state):
+        self.resetTraceState()
+
+    def resetTraceState(self):
+        self.lastRefIdx = []
+        self.iter = 0
+        self.lastObject = None
 
     def redrawRay(self, fp):
         hitname = 'HitsFrom' + fp.Label
@@ -305,7 +325,7 @@ class RayWorker:
         E_start = getattr(fp, 'SourceEnergy', 100.0)
         pattern = getattr(fp, 'RadiationPattern', 'isotropic')
         
-        main_dir = Vector(1, 0, 0) if fp.RadiationPattern == 'dipole' else Vector(0, 0, 1)
+        main_dir = Vector(1, 0, 0) if pattern == 'dipole' else Vector(0, 0, 1)
 
         for (pos, d) in posdirarray:
             # Winkel theta zwischen Strahlrichtung und Hauptachse berechnen
@@ -342,7 +362,13 @@ class RayWorker:
             ray_placement_matrix *= fp.Placement.Matrix
             for line in linearray:
                 line.transformShape(ray_placement_matrix)
+        placement_before = fp.Placement
         fp.Shape = Part.makeCompound(linearray)
+        if fp.Placement != placement_before:
+            # Outside a recompute (e.g. a macro calling execute() directly) FreeCAD
+            # copies the new shape's placement - identity here - into fp.Placement,
+            # which would move and rotate the ray. Put the placement back.
+            fp.Placement = placement_before
         if fp.Power == False:
             fp.ViewObject.LineColor = (0.5, 0.5, 0.0)
         else:
@@ -427,7 +453,10 @@ class RayWorker:
                 firstLine = Part.makeLine(
                     ppos, ppos + pdir * current_length / pdir.Length)
 
+                # every initial ray starts fresh: no refractive index history and
+                # no 'last object hit' (used by semi transparent mirrors)
                 self.lastRefIdx = []
+                self.lastObject = None
 
                 try:
                     # energy dynamisch übergeben anstatt fest '100'
