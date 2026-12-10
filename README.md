@@ -147,6 +147,8 @@ Diffraction at a grating object can be specified to be calculated using the orde
 
 see also [Statistics](#Statistics) 
 
+<a id="optical-lens"></a>
+
 ### ![Optical Lens](./icons/lens.svg) Optical Lens
 The FreeCAD objects in parameter Base will act as lenses  
 * Select some FreeCAD objects 
@@ -158,6 +160,23 @@ Parameters:
 - `ReflectionRate`: Percentage of light that is reflected at the surface
 - `Transparency`: Percentage of light that passes through the semi transparent mirror. This is applied after ReflectionRate has been substracted
 - `collectStatistics` see [Statistics](#Statistics) 
+
+<a id="dichroic"></a>
+
+### ![Dichroic](./icons/dichroic.svg) Dichroic mirror / filter
+A refractive substrate (like a lens) with one or more coated faces that act as a wavelength selective filter. At a coated face every ray is split into a refracted, transmitted part (energy × T) and a reflected part (energy × (1 − T)); uncoated faces behave like lens surfaces.
+* Select the coated face(s) of a FreeCAD object (e.g. one face of a plate)
+* create Dichroic mirror / filter. If no face is selected, all faces are coated.
+
+Parameters:
+- `CoatedFaces`: faces with the coating. Faces are matched by their geometry, so links to a feature inside a PartDesign Body work.
+- `FilterType`: `longpass` transmits long and reflects short wavelengths, `shortpass` the opposite, `bandpass` transmits `CenterWavelength` ± `Bandwidth`/2, `bandstop` reflects that band
+- `EdgeWavelength`: longpass / shortpass: wavelength (nm) at 50 % transmission
+- `CenterWavelength`, `Bandwidth`: bandpass / bandstop, full width between the 50 % points (nm)
+- `TransitionWidth`: steepness of each edge, from 10 % to 90 % transmission (nm). 0 = ideal step
+- `PassTransmission`, `BlockTransmission`: transmission (%) in the pass band and in the blocked band; the rest is reflected
+- `EffectiveIndex`, `DesignAngle`: the edges of real dichroics move to shorter wavelengths with increasing angle of incidence, λ(θ) = λ(0) √(1 − (sin θ / n_eff)²). The edge wavelengths are given at `DesignAngle` (default 45°). `EffectiveIndex` = 0 switches the angle dependence off
+- `Material`, `Sellmeier`, `RefractionIndex`, `Transparency`: substrate, as for [Optical Lens](#optical-lens)
 
 ### ![Off](./icons/Anonymous_Lightbulb_Off.svg) Switch off lights
 Switches off all Rays and Beams
