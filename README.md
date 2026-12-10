@@ -30,6 +30,9 @@ git clone https://github.com/chbergmann/OpticsWorkbench.git
 #### Important Note
 Once Optics workbench is installed, FreeCAD will need to be restarted. When you restart FreeCAD, "Optics Workbench" workbench should now show up in the [workbench dropdown list](https://freecad.org/wiki/Std_Workbench).
   
+### Documents and older versions of the workbench
+Documents with dichroics, Gaussian beams or wave detectors also open in older versions of the workbench, where these objects are shown as last saved but cannot recalculate. If an older version **saves** such a document, the objects lose the link to their code; this version reconnects them automatically when the document is opened again (all settings and wave detector results are kept, and the report view lists the reconnected objects).
+
 ## Getting started
 - Create some FreeCAD design objects. For 2D simulation Sketches will do the job.
 - Select one or more of your design objects and then create Optical Mirror to let your objects act as mirrors
@@ -218,12 +221,42 @@ Results (read only):
 - `WaistPositions`, `WaistRadii`, `RayleighRanges`: the same as lists, for scripts
 - `ProbeResult`: beam radii along Y and Z and the spot ellipse at `ProbeDistance`
 
-The beam follows its chief ray with the exact ray tracer, together with parabasal rays for each axis, so it handles tilted surfaces, mirrors, aspheres, (rotated) cylindrical lenses and splits at dichroics. The results agree with the exact Gaussian beam ABCD law to 4–5 significant digits for the test cases (thick lens, elliptical beams with M², cylindrical lens, astigmatic source, fold mirror, astigmatism of a tilted plate). Limits: paraxial beams (small compared to the radii of curvature of the surfaces) and no clipping or diffraction at apertures.
+The beam follows its chief ray with the exact ray tracer, together with parabasal rays for each axis, so it handles tilted surfaces, mirrors, aspheres, (rotated) cylindrical lenses and splits at dichroics. The results agree with the exact Gaussian beam ABCD law to 4–5 significant digits for the test cases (thick lens, elliptical beams with M², cylindrical lens, astigmatic source, fold mirror, astigmatism of a tilted plate). Limits: paraxial beams (small compared to the radii of curvature of the surfaces) and no clipping or diffraction at apertures. For real (aberrated, clipped, diffracted) beams use a [wave detector](#wave-optics): a strongly diverging beam such as a laser diode collimated by a lens can focus far from the paraxial waist.
 
 Python: `GaussianBeam.makeGaussianBeam(position, direction, wavelength=632.8, waistRadiusY=0.5, waistRadiusZ=0.5, …)` (lengths in mm, wavelength in nm, divergence angles in rad).
 
 ![screenshot](./examples/gaussian_beam_focus.png)
 *A 1 mm beam focused by a BK7 plano-convex lens and split by a 45° dichroic. Right: drawn envelope (red, ×15) against the Gaussian beam formula (blue).*
+
+<a id="wave-optics"></a>
+### ![Wave detector](./icons/wavedetector.svg) Wave optics: focus and diffraction
+A **wave detector** shows the light field of a [Gaussian beam](#gaussian-beam) as an intensity image: the focal spot with the aberrations of the real optics, a slice along the beam through the focus, or the diffraction pattern of apertures on a screen or detector. Select the Gaussian beam (and optionally a face for the detector) and click the wave detector tool: with a face the detector covers that face, otherwise it starts across the beam at its narrowest waist, to be moved where you want it (*Manual placement*). Creating a detector calculates nothing. The calculation can take from seconds to many minutes, so it only runs on request: use the *Calculate wave field* tool, right click the detector, or set `Recalculate` to true. A progress window shows what it is doing and has an **Abort** button (the previous result is kept). Double click the detector for a plot with cross sections.
+
+Properties:
+- `Source`: the Gaussian beam
+- `PlacementMode`:
+  - *Beam waist: focal plane*: across the beam at a waist found by the Gaussian beam (`WaistIndex`; -1 = the smallest waist after the source)
+  - *Beam waist: slice along the beam (axis Y / Z)*: a plane containing the beam axis and the Y or Z axis of the beam, centred on the waist
+  - *On a face (Base)*: on a planar face, e.g. the sensitive area of a photodiode; with `AutoSize` the detector is the rectangle around the face. The object of that face is ignored by the ray tracing (it would otherwise absorb the light before it reaches the detector)
+  - *Manual placement*: the local XY plane of the detector's `Placement`, centred on its origin
+- `AutoSize`, `Width`, `Height`: size of the detector rectangle (shown as a transparent green rectangle). Auto size: the rectangle around the face, or at a waist the paraxial beam size (±3 radii, ±3 Rayleigh ranges); when aberrations dominate, switch it off and give a larger size
+- `Resolution`: *Number of pixels* (default): `PixelsX` x `PixelsY` (default 51 x 51) spread over the rectangle; *Pixel size*: square pixels of `PixelSize` (default 1 µm), at most 2001 per side. The calculation time grows with the number of pixels
+- `PupilRays`: rays traced across the beam in each direction (default 41). The field between them is interpolated, so more rays are only needed for strong aberrations or complex clipping
+- `Apertures`: solids (or faces) between the last optical element and the detector whose diffraction is calculated: slits, pinholes, irises, knife edges, obscuration bars. They are excluded from the ray tracing. A thick aperture is projected along the beam (a point is open if it is open through the whole thickness)
+- `DisplayScale`: linear or logarithmic (40 dB) image
+
+Results (read only): `PowerOnDetector` (fraction of the source power), `PeakIrradiance` (fraction of the source power per mm²), `WidthX/Y` (1/e² radius from the second moments), `FWHMX/Y`, `Results` (summary, for slices the narrowest beam position), `Status` (time, light paths, warnings), `Irradiance` (the image as a list) and an image plane in the 3D view (a child of the detector).
+
+How it works: a grid of rays samples the Gaussian beam (by position near the waist, or by angle for strongly diverging beams such as laser diodes) and is traced exactly through the optics, recording the optical path length. Behind the last surface the rays give the amplitude (from the flux through each ray tube) and phase (from the optical path) of the field on a plane; this is refined by interpolation and propagated to the detector pixels with the Rayleigh–Sommerfeld / Huygens–Fresnel integral. Each field sample is integrated over its cell with the phase expanded to second order, so the cells may be far larger than a wavelength. Apertures mask the field on their plane (with adaptive refinement along their edges); if the beam is focused before an aperture (a pinhole at a focus), the field on the aperture plane is calculated by a Huygens step first. Paths that the beam splits into (e.g. part of the beam passes beside a lens edge) are added coherently. The diffraction sums use all processor cores. The traced rays are kept while FreeCAD runs, so further detectors on the same beam (and recalculations after changing only the detector) skip the tracing.
+
+Tests against textbook results: free-space Gaussian beam widths and peak irradiance (< 1 %), focus of a lens against the Gaussian ABCD law (w₀ 20.13 µm vs 20.14 µm), Airy disc first zero 1.22 λz/D (0.3 %), slit diffraction zeros λz/a (0.03 %), knife edge (I₀/4 at the shadow edge, 1.37 I₀ first fringe, within 1 %), pinhole at a focus (transmitted power 1 − exp(−2a²/w₀²), within 1 %).
+
+Limits: scalar (no polarisation), monochromatic and fully coherent (M² > 1 is treated as a coherent beam of the same size and divergence), Fresnel losses at the surfaces follow the ray tracer's settings, diffraction only in the last free-space region before the detector (clipping further upstream is geometric, at the resolution of `PupilRays`), no reflections between apertures.
+
+Python: `WaveOptics.makeWaveDetector(source, mode=None, base=None, waistIndex=-1, pixels=51, pupilRays=41, apertures=(), calculate=False)`, `WaveOptics.plot(detector, path=None)`.
+
+![screenshot](./examples/wave_optics_focus.png)
+*Slice along the beam through the focus of a 6 mm beam (632.8 nm) behind a BK7 plano-convex lens, logarithmic scale: spherical aberration moves the best focus 0.15 mm towards the lens from the paraxial waist and makes the focus asymmetric along the beam.*
 
 ### ![Off](./icons/Anonymous_Lightbulb_Off.svg) Switch off lights
 Switches off all Rays and Beams
