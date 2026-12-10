@@ -28,6 +28,9 @@ class OpticsWorkbench (Workbench):
         import Ray
         import OpticalObject
         import Plot
+        import MaterialEditor
+        import GaussianBeam
+        import WaveOptics
         from examples import example1, example3D, example_dispersion, example_candle, example_semi, example_hierarchy3D, example_energy
         from PySide.QtCore import QT_TRANSLATE_NOOP
         
@@ -36,14 +39,18 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'Beam'),
             QT_TRANSLATE_NOOP('Workbench', '2D Radial Beam'),
             QT_TRANSLATE_NOOP('Workbench', 'Spherical Beam'),
-        	QT_TRANSLATE_NOOP('Workbench', 'Grid Focal Beam')]
+        	QT_TRANSLATE_NOOP('Workbench', 'Grid Focal Beam'),
+            QT_TRANSLATE_NOOP('Workbench', 'GaussianBeam')]
         optics = [QT_TRANSLATE_NOOP('Workbench', 'Emitter'),
             QT_TRANSLATE_NOOP('Workbench', 'Mirror'), 
             QT_TRANSLATE_NOOP('Workbench', 'Grating'), 
             QT_TRANSLATE_NOOP('Workbench', 'Absorber'), 
-            QT_TRANSLATE_NOOP('Workbench', 'Lens')]
+            QT_TRANSLATE_NOOP('Workbench', 'Lens'),
+            QT_TRANSLATE_NOOP('Workbench', 'Dichroic'),
+            QT_TRANSLATE_NOOP('Workbench', 'MaterialManager')]
         actions = [QT_TRANSLATE_NOOP('Workbench', 'Off'), QT_TRANSLATE_NOOP('Workbench', 'Start')]
         analysis= [QT_TRANSLATE_NOOP('Workbench', 'RayHits'), QT_TRANSLATE_NOOP('Workbench', 'EnergyDensity'), QT_TRANSLATE_NOOP('Workbench', 'Hits2CSV')]
+        wave = [QT_TRANSLATE_NOOP('Workbench', 'WaveDetector'), QT_TRANSLATE_NOOP('Workbench', 'WaveCalculate')]
         separator = ['Separator']
         examples = [QT_TRANSLATE_NOOP('Workbench', 'Example2D'), 
             QT_TRANSLATE_NOOP('Workbench', 'Example3D'),
@@ -52,7 +59,7 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'ExampleSemi'), 
             QT_TRANSLATE_NOOP('Workbench', 'ExampleHierarchy3D'),
             QT_TRANSLATE_NOOP('Workbench', 'ExampleEnergyDensity')]
-        self.list = rays + separator + optics + separator + actions + separator + analysis #A list of command names created in the line above
+        self.list = rays + separator + optics + separator + actions + separator + analysis + separator + wave #A list of command names created in the line above
         self.menu = self.list + separator + examples
         
         self.appendToolbar(self.__class__.MenuText, self.list) # creates a new toolbar with your commands
@@ -77,3 +84,11 @@ class OpticsWorkbench (Workbench):
 
 
 Gui.addWorkbench(OpticsWorkbench())
+
+# reconnect objects that lost their code when a document was saved by a FreeCAD without this
+# workbench version (e.g. a Gaussian beam saved by the original Optics workbench)
+try:
+    import Repair
+    Repair.install()
+except Exception as ex:
+    FreeCAD.Console.PrintWarning('Optics workbench: repair of older documents unavailable: %s\n' % ex)
