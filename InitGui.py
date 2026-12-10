@@ -30,6 +30,7 @@ class OpticsWorkbench (Workbench):
         import Plot
         import MaterialEditor
         import GaussianBeam
+        import WaveOptics
         from examples import example1, example3D, example_dispersion, example_candle, example_semi, example_hierarchy3D, example_energy
         from PySide.QtCore import QT_TRANSLATE_NOOP
         
@@ -49,6 +50,7 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'MaterialManager')]
         actions = [QT_TRANSLATE_NOOP('Workbench', 'Off'), QT_TRANSLATE_NOOP('Workbench', 'Start')]
         analysis= [QT_TRANSLATE_NOOP('Workbench', 'RayHits'), QT_TRANSLATE_NOOP('Workbench', 'EnergyDensity'), QT_TRANSLATE_NOOP('Workbench', 'Hits2CSV')]
+        wave = [QT_TRANSLATE_NOOP('Workbench', 'WaveDetector'), QT_TRANSLATE_NOOP('Workbench', 'WaveCalculate')]
         separator = ['Separator']
         examples = [QT_TRANSLATE_NOOP('Workbench', 'Example2D'), 
             QT_TRANSLATE_NOOP('Workbench', 'Example3D'),
@@ -57,7 +59,7 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'ExampleSemi'), 
             QT_TRANSLATE_NOOP('Workbench', 'ExampleHierarchy3D'),
             QT_TRANSLATE_NOOP('Workbench', 'ExampleEnergyDensity')]
-        self.list = rays + separator + optics + separator + actions + separator + analysis #A list of command names created in the line above
+        self.list = rays + separator + optics + separator + actions + separator + analysis + separator + wave #A list of command names created in the line above
         self.menu = self.list + separator + examples
         
         self.appendToolbar(self.__class__.MenuText, self.list) # creates a new toolbar with your commands
