@@ -113,9 +113,7 @@ class RayWorker:
             fp.RayBundleType = rayBundleType
 
         fp.Proxy = self
-        self.lastRefIdx = []
-        self.iter = 0
-        self.lastObject = None
+        self.resetTraceState()
 
     def addNewProperties(self, fp):
         # backwards compatiblity
@@ -142,13 +140,14 @@ class RayWorker:
             if hasattr(fp, 'Spherical') and fp.Spherical:
                 fp.RayBundleType = 'spherical'
                 
-            if not hasattr(fp, 'SourceEnergy'):
-                fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
-            if not hasattr(fp, 'RadiationPattern'):
-                fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
-            #Schalter für längenabhängige Energie-Visualisierung
-            if not hasattr(fp, 'ScaleLengthByEnergy'):
-                fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
+
+        if not hasattr(fp, 'SourceEnergy'):
+            fp.addProperty('App::PropertyFloat', 'SourceEnergy', 'Ray', translate('Ray', 'Initial energy of the source')).SourceEnergy = 100.0
+        if not hasattr(fp, 'RadiationPattern'):
+            fp.addProperty('App::PropertyEnumeration', 'RadiationPattern', 'Ray', translate('Ray', 'Radiation pattern of the source')).RadiationPattern = ['isotropic', 'lambertian', 'dipole']
+        #Schalter für längenabhängige Energie-Visualisierung
+        if not hasattr(fp, 'ScaleLengthByEnergy'):
+            fp.addProperty('App::PropertyBool', 'ScaleLengthByEnergy', 'Ray', translate('Ray', 'Scale ray length by energy')).ScaleLengthByEnergy = False
 
         if not hasattr(fp, 'IntensityThreshold'):
             fp.addProperty(
@@ -162,11 +161,40 @@ class RayWorker:
     def execute(self, fp):
         '''Do something when doing a recomputation, this method is mandatory'''
         self.addNewProperties(fp)
-        self.redrawRay(fp)
+        # Geometry does not change while a ray is traced, so collect the
+        # optical elements (and copies of their shapes) once per recompute
+        # instead of once per ray segment.
+        self._opticsCache = self.buildOpticsCache(fp)
+        try:
+            self.redrawRay(fp)
+        finally:
+            # never keep shapes in the proxy: it gets serialized with the document
+            self.__dict__.pop('_opticsCache', None)
 
     def onChanged(self, fp, prop):
         '''Do something when a property has changed'''
         pass
+
+    # The proxy only holds temporary tracing state (current refractive index stack,
+    # reflection counter, last object hit). It must not be written to the document:
+    # the last object hit is a FreeCAD object, which cannot be stored as JSON.
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        self.resetTraceState()
+        return None
+
+    def __getstate__(self):   # FreeCAD < 1.0
+        return None
+
+    def __setstate__(self, state):
+        self.resetTraceState()
+
+    def resetTraceState(self):
+        self.lastRefIdx = []
+        self.iter = 0
+        self.lastObject = None
 
     def redrawRay(self, fp):
         hitname = 'HitsFrom' + fp.Label
@@ -305,7 +333,7 @@ class RayWorker:
         E_start = getattr(fp, 'SourceEnergy', 100.0)
         pattern = getattr(fp, 'RadiationPattern', 'isotropic')
         
-        main_dir = Vector(1, 0, 0) if fp.RadiationPattern == 'dipole' else Vector(0, 0, 1)
+        main_dir = Vector(1, 0, 0) if pattern == 'dipole' else Vector(0, 0, 1)
 
         for (pos, d) in posdirarray:
             # Winkel theta zwischen Strahlrichtung und Hauptachse berechnen
@@ -336,13 +364,25 @@ class RayWorker:
         if sunObj:
             linearray.append(sunObj)
 
+        # additional geometry of special ray types (e.g. a Gaussian beam envelope), in global coordinates
+        extras = self.extraGeometry(fp) if fp.Power else []
+        for shape in extras:
+            self.substractPlacement(fp, shape)
+        linearray.extend(extras)
+
         # transform global ray coordinate to local
         if fp.Parents:
             ray_placement_matrix = fp.getGlobalPlacement().inverse().Matrix
             ray_placement_matrix *= fp.Placement.Matrix
             for line in linearray:
                 line.transformShape(ray_placement_matrix)
+        placement_before = fp.Placement
         fp.Shape = Part.makeCompound(linearray)
+        if fp.Placement != placement_before:
+            # Outside a recompute (e.g. a macro calling execute() directly) FreeCAD
+            # copies the new shape's placement - identity here - into fp.Placement,
+            # which would move and rotate the ray. Put the placement back.
+            fp.Placement = placement_before
         if fp.Power == False:
             fp.ViewObject.LineColor = (0.5, 0.5, 0.0)
         else:
@@ -355,6 +395,10 @@ class RayWorker:
             g = rgb[1] / 255.0
             b = rgb[2] / 255.0
             fp.ViewObject.LineColor = (float(r), float(g), float(b), (0.0))
+
+    def extraGeometry(self, fp):
+        '''Hook for subclasses: list of shapes in global coordinates added to the ray's shape'''
+        return []
 
     def substractPlacement(self, fp, obj):
         r2 = Rotation(fp.Placement.Rotation)
@@ -427,7 +471,10 @@ class RayWorker:
                 firstLine = Part.makeLine(
                     ppos, ppos + pdir * current_length / pdir.Length)
 
+                # every initial ray starts fresh: no refractive index history and
+                # no 'last object hit' (used by semi transparent mirrors)
                 self.lastRefIdx = []
+                self.lastObject = None
 
                 try:
                     # energy dynamisch übergeben anstatt fest '100'
@@ -447,74 +494,105 @@ class RayWorker:
 
         return linearray
 
+    def buildOpticsCache(self, fp):
+        '''Collect the optical elements relevant for this ray together with their
+        placement and pre-extracted geometry (shapes, faces, edges, bounding boxes).'''
+        doc = fp.Document if fp.Document else activeDocument()
+        cache = []
+        for optobj in doc.Objects:
+            if not isRelevantOptic(fp, optobj):
+                continue
+            matrix = optobj.getGlobalPlacement().Matrix
+            coated = getCoatedElements(optobj)
+            parts = []
+            for obj in optobj.Base:
+                shape = obj.Shape  # every access to .Shape makes a copy: do it once
+                wire_only = len(shape.Solids) == 0 and len(shape.Shells) == 0
+                # obj.Shape already contains obj.Placement; this adds the containers above it
+                to_global = obj.getGlobalPlacement().multiply(obj.Placement.inverse()).Matrix
+                edges = [(e, e.BoundBox, isCoated(coated, e, to_global))
+                         for e in shape.Edges] if wire_only else []
+                faces = [(f, f.BoundBox, f.Surface, isCoated(coated, f, to_global))
+                         for f in shape.Faces]
+                parts.append((shape.BoundBox, edges, faces))
+            cache.append((optobj, matrix, matrix.inverse(), parts))
+        return cache
+
     def getIntersections(self, fp, line):
         '''returns [(OpticalObject, [(edge/face, intersection point)] )]'''
+        cache = getattr(self, '_opticsCache', None)
+        if cache is None:
+            cache = self.buildOpticsCache(fp)
+
         isec_struct = []
-        for optobj in activeDocument().Objects:
-            if isRelevantOptic(fp, optobj):
-                # transform ray to optobj coordinate to prevent transforming all shapes to global coordinate
-                optobj_placement_matrix = optobj.getGlobalPlacement().Matrix
-                optobj_line = line.transformed(optobj_placement_matrix.inverse())
-                origin = PointVec(optobj_line.Vertexes[0])
-                dir = PointVec(optobj_line.Vertexes[1]) - origin
-                isec_parts = []
-                for obj in optobj.Base:
-                    obj_boundbox = obj.Shape.BoundBox
-                    if obj_boundbox.isValid() and obj_boundbox.intersect(origin, dir):
-                        if len(obj.Shape.Solids) == 0 and len(
-                                obj.Shape.Shells) == 0:
-                            for edge in obj.Shape.Edges:
-                                # get a normal to the plane where the edge is lying in
-                                if (len(edge.Vertexes) == 2):
-                                    edgedir = PointVec(
-                                        edge.Vertexes[1]) - PointVec(
-                                            edge.Vertexes[0])
-                                else:
-                                    # workaround for circles
-                                    edgedir = edge.valueAt(0) - edge.valueAt(
-                                        0.5)
+        for optobj, optobj_placement_matrix, inverse_matrix, parts in cache:
+            # transform ray to optobj coordinate to prevent transforming all shapes to global coordinate
+            optobj_line = line.transformed(inverse_matrix)
+            origin = PointVec(optobj_line.Vertexes[0])
+            dir = PointVec(optobj_line.Vertexes[1]) - origin
+            isec_parts = []
+            for obj_boundbox, edges, faces in parts:
+                if not (obj_boundbox.isValid() and obj_boundbox.intersect(origin, dir)):
+                    continue
 
-                                normal = dir.cross(edgedir)
-                                if normal.Length > EPSILON:
-                                    plane = Part.Plane(origin, normal)
-                                    isec = optobj_line.Curve.intersect2d(
-                                        edge.Curve, plane)
-                                    if isec:
-                                        for p in isec:
-                                            p2 = plane.value(p[0], p[1])
-                                            dist = p2 - origin
-                                            vert = Part.Vertex(p2)
-                                            if dist.Length > EPSILON and vert.distToShape(
-                                                    edge
-                                            )[0] < EPSILON and vert.distToShape(
-                                                    optobj_line)[0] < EPSILON:
-                                                # transform edge and ray back to global coordinate
-                                                vert.transformShape(optobj_placement_matrix)
-                                                p2 = PointVec(vert)
-                                                edge.transformShape(optobj_placement_matrix)
-                                                isec_parts.append((edge, p2))
+                for edge, edge_bb, edge_coated in edges:
+                    # get a normal to the plane where the edge is lying in
+                    if (len(edge.Vertexes) == 2):
+                        edgedir = PointVec(edge.Vertexes[1]) - PointVec(edge.Vertexes[0])
+                    else:
+                        # workaround for circles
+                        edgedir = edge.valueAt(0) - edge.valueAt(0.5)
 
-                        for face in obj.Shape.Faces:
-                            if face.BoundBox.intersect(origin, dir):
-                                isec = optobj_line.Curve.intersect(face.Surface)
-                                if isec:
-                                    for p in isec[0]:
-                                        dist = Vector(p.X - origin.x,
-                                                      p.Y - origin.y,
-                                                      p.Z - origin.z)
-                                        vert = Part.Vertex(p)
-                                        if dist.Length > EPSILON and vert.distToShape(
-                                                face
-                                        )[0] < EPSILON and vert.distToShape(
-                                                optobj_line)[0] < EPSILON:
-                                            # transform face and ray back to global coordinate
-                                            p.transform(optobj_placement_matrix)
-                                            face.transformShape(optobj_placement_matrix)
-                                            isec_parts.append(
-                                                (face, PointVec(p)))
+                    normal = dir.cross(edgedir)
+                    if normal.Length > EPSILON:
+                        plane = Part.Plane(origin, normal)
+                        isec = optobj_line.Curve.intersect2d(edge.Curve, plane)
+                        if isec:
+                            for p in isec:
+                                p2 = plane.value(p[0], p[1])
+                                if not isOnSegment(p2, origin, dir):
+                                    continue
+                                if not isInBoundBox(p2, edge_bb):
+                                    continue
+                                vert = Part.Vertex(p2)
+                                if vert.distToShape(edge)[0] < EPSILON:
+                                    # transform edge and ray back to global coordinate
+                                    vert.transformShape(optobj_placement_matrix)
+                                    gedge = edge.copy()
+                                    gedge.transformShape(optobj_placement_matrix)
+                                    isec_parts.append((gedge, PointVec(vert), edge_coated))
 
-                if len(isec_parts) > 0:
-                    isec_struct.append((optobj, isec_parts))
+                for face, face_bb, surface, face_coated in faces:
+                    if not face_bb.intersect(origin, dir):
+                        continue
+                    isec = optobj_line.Curve.intersect(surface)
+                    if not isec:
+                        continue
+                    seen = set()
+                    for p in isec[0]:
+                        pv = PointVec(p)
+                        # curve/B-spline intersections often report the same
+                        # point several times: test each point only once
+                        key = (round(pv.x, 6), round(pv.y, 6), round(pv.z, 6))
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        # cheap exact tests first: the point must lie on the ray
+                        # segment and inside the face's bounding box
+                        if not isOnSegment(pv, origin, dir):
+                            continue
+                        if not isInBoundBox(pv, face_bb):
+                            continue
+                        if not isOnFace(face, surface, pv):
+                            continue
+                        # transform face and ray back to global coordinate
+                        p.transform(optobj_placement_matrix)
+                        gface = face.copy()
+                        gface.transformShape(optobj_placement_matrix)
+                        isec_parts.append((gface, PointVec(p), face_coated))
+
+            if len(isec_parts) > 0:
+                isec_struct.append((optobj, isec_parts))
 
         return isec_struct
 
@@ -564,7 +642,7 @@ class RayWorker:
         else:
             newRefIdx = self.lastRefIdx[len(self.lastRefIdx) - 2]
 
-        if len(nearest_obj.Sellmeier) == 6:
+        if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
                 fp.Wavelength, nearest_obj.Sellmeier)
         else:
@@ -597,7 +675,7 @@ class RayWorker:
         else:
             newRefIdx = self.lastRefIdx[len(self.lastRefIdx) - 2]
 
-        if len(nearest_obj.Sellmeier) == 6:
+        if OpticalObject.hasSellmeier(nearest_obj.Sellmeier):
             n = OpticalObject.refraction_index_from_sellmeier(
                 fp.Wavelength, nearest_obj.Sellmeier)
         else:
@@ -692,7 +770,7 @@ class RayWorker:
             for ipoints in isec[1]:
                 dist = ipoints[1] - origin
                 if dist.Length <= nearest.Length + EPSILON:
-                    np = (ipoints[1], ipoints[0], isec[0])
+                    np = (ipoints[1], ipoints[0], isec[0], ipoints[2] if len(ipoints) > 2 else False)
                     if abs(dist.Length - nearest.Length) < EPSILON:
                         if isec[0].OpticalType == 'absorber':
                             nearest_parts = [np]
@@ -708,11 +786,16 @@ class RayWorker:
 
         dNewRays = []  # Collects all new ray directions
         for np in nearest_parts:
-            (neworigin, nearest_part, nearest_obj) = np
+            (neworigin, nearest_part, nearest_obj, nearest_coated) = np
             shortline = Part.makeLine(origin, neworigin)
 
-            if isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics:
+            # helper rays (e.g. parabasal rays of a Gaussian beam) are not counted as hits
+            if (isRelevantOptic(fp, nearest_obj) and nearest_obj.collectStatistics
+                    and not getattr(self, '_helperRays', False)):
                 self.collectStatistics(fp, nearest_obj, neworigin, energy)
+            hitlog = getattr(self, '_hitlog', None)
+            if hitlog is not None:
+                hitlog.append((Vector(neworigin), nearest_obj.Label))
 
             # if fp.HideFirstPart == False or first == False:
             # When it is the first part that shall be hidden, linearray[-1]
@@ -764,6 +847,36 @@ class RayWorker:
 
                 dNewRays.append((newray, P_pass))            
 
+            elif nearest_obj.OpticalType == 'dichroic':
+                # Each new ray gets its own copy of the refractive index history:
+                # the reflected ray stays in the medium it came from.
+                stack_before = list(self.lastRefIdx)
+                n_incident = stack_before[-1] if stack_before else 1
+                inside = self.isInsideLens(isec_struct, origin, nearest_obj)
+                (newray, totalReflection) = self.traceLens(fp, nearest_obj, ray1, normal, isec_struct, origin)
+                stack_after = list(self.lastRefIdx)
+                self.lastRefIdx = list(stack_before)
+
+                if totalReflection:
+                    dNewRays.append((newray, energy, stack_before))
+                elif nearest_coated:
+                    sin_incidence = n_incident * normal.cross(ray1).Length
+                    T = OpticalObject.dichroic_transmission(nearest_obj, fp.Wavelength, sin_incidence)
+                    P_t = energy * T * nearest_obj.Transparency / 100
+                    P_r = energy * (1 - T)
+                    if P_t > EPSILON:
+                        dNewRays.append((newray, P_t, stack_after))
+                    if P_r > EPSILON:
+                        dNewRays.append((self.mirror(dRay, normal), P_r, stack_before))
+                else:
+                    # uncoated face: behaves like a lens surface
+                    if inside:
+                        P_pass = energy
+                    elif P_reflect > EPSILON:
+                        dNewRays.append((self.mirror(dRay, normal), P_reflect, stack_before))
+                    if P_pass > EPSILON:
+                        dNewRays.append((newray, P_pass, stack_after))
+
             elif nearest_obj.OpticalType == 'grating':
                 (newray, totalReflection) = self.traceGrating(
                     fp, nearest_obj, ray1, normal, isec_struct, origin)
@@ -801,12 +914,15 @@ class RayWorker:
                 neworigin - dNewRay[0] * current_length / dNewRay[0].Length)
                 
             # Den neuen Strahl samt Energie und der neuen aufsummierten Distanz an die Rekursion übergeben
-            newlines.append((nl, next_energy, new_total_flown))
+            newlines.append((nl, next_energy, new_total_flown,
+                             dNewRay[2] if len(dNewRay) > 2 else None))
 
         self.lastObject = nearest_obj
 
         for line in newlines:
-            ret.extend(self.traceRay(fp, line))
+            if line[3] is not None:
+                self.lastRefIdx = list(line[3])
+            ret.extend(self.traceRay(fp, line[:3]))
 
         return ret
 
@@ -939,6 +1055,101 @@ class RayWorker:
 def PointVec(point):
     '''Converts a Part::Point to a FreeCAD::Vector'''
     return Vector(point.X, point.Y, point.Z)
+
+
+def isOnSegment(point, origin, dir):
+    '''True if point lies on the segment origin..origin+dir, excluding the start point.
+    Same test as the former vert.distToShape(line) < EPSILON and dist > EPSILON,
+    done with vector arithmetic instead of the OpenCASCADE distance solver.'''
+    rel = point - origin
+    if rel.Length <= EPSILON:
+        return False
+    len2 = dir * dir
+    if len2 < EPSILON * EPSILON:
+        return False
+    t = (rel * dir) / len2
+    seglen = math.sqrt(len2)
+    if t * seglen < -EPSILON or (t - 1) * seglen > EPSILON:
+        return False
+    return (rel - dir * t).Length < EPSILON
+
+
+def isInBoundBox(point, bb):
+    tol = EPSILON + 1e-7
+    return (bb.XMin - tol <= point.x <= bb.XMax + tol and
+            bb.YMin - tol <= point.y <= bb.YMax + tol and
+            bb.ZMin - tol <= point.z <= bb.ZMax + tol)
+
+
+def isOnFace(face, surface, point):
+    '''True if a point on the (untrimmed) surface lies inside the trimmed face.'''
+    try:
+        u, v = surface.parameter(point)
+        if face.isPartOfDomain(u, v):
+            return True
+        uper, vper = surface.isUPeriodic(), surface.isVPeriodic()
+        if not (uper or vper):
+            return False
+        # periodic surfaces (cylinders, spheres, revolved B-splines, ...) may report
+        # parameters in a different period than the face uses: try shifting them
+        u0, u1, v0, v1 = surface.bounds()
+        us = [u, u - (u1 - u0), u + (u1 - u0)] if uper else [u]
+        vs = [v, v - (v1 - v0), v + (v1 - v0)] if vper else [v]
+        for uu in us:
+            for vv in vs:
+                if (uu, vv) != (u, v) and face.isPartOfDomain(uu, vv):
+                    return True
+        # still unsure: fall back to the exact (slow) solver
+    except Exception:
+        pass
+    return Part.Vertex(point).distToShape(face)[0] < EPSILON
+
+
+def getCoatedElements(optobj):
+    '''None if optobj has no coating, "all" if every face is coated, otherwise
+    a list of signatures (type, global centre of mass, area or length) of the
+    coated faces/edges. Matching by geometry instead of by name works no matter
+    which object the link points to (e.g. a PartDesign feature inside the Body
+    that is the Base).'''
+    if getattr(optobj, 'OpticalType', '') != 'dichroic':
+        return None
+    links = getattr(optobj, 'CoatedFaces', [])
+    if not links:
+        return 'all'
+    signatures = []
+    for obj, subs in links:
+        if isinstance(subs, str):
+            subs = [subs]
+        to_global = obj.getGlobalPlacement().Matrix
+        for sub in subs:
+            try:
+                element = Part.getShape(obj, sub, needSubElement=True, transform=False)
+            except Exception:
+                continue
+            if element.isNull():
+                continue
+            signatures.append(elementSignature(element.transformed(to_global)))
+    return signatures
+
+
+def elementSignature(shape):
+    if shape.ShapeType == 'Face':
+        return ('Face', shape.CenterOfMass, shape.Area)
+    return (shape.ShapeType, shape.CenterOfMass, shape.Length)
+
+
+def isCoated(coated, element, to_global):
+    '''element: face or edge of a Base shape; to_global: matrix to global coordinates'''
+    if coated is None:
+        return False
+    if coated == 'all':
+        return True
+    kind, centre, size = elementSignature(element.transformed(to_global))
+    for kind2, centre2, size2 in coated:
+        if (kind == kind2 and (centre - centre2).Length < 1e-5
+                and abs(size - size2) <= 1e-6 * max(size, size2) + 1e-9):
+            return True
+    return False
 
 
 def isOpticalObject(obj):

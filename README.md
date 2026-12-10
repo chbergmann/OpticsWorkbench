@@ -147,17 +147,74 @@ Diffraction at a grating object can be specified to be calculated using the orde
 
 see also [Statistics](#Statistics) 
 
+<a id="optical-lens"></a>
+
 ### ![Optical Lens](./icons/lens.svg) Optical Lens
 The FreeCAD objects in parameter Base will act as lenses  
 * Select some FreeCAD objects 
 * create Optical Lens  
 Parameters:  
-- `Material`: contains a list with pre defined refraction indexes ans Sellmeier coefficients.
+- `Material`: contains a list with pre defined refraction indexes ans Sellmeier coefficients, plus your own materials. Double click the lens or use [Optical materials](#materials) to create and edit materials.
 - `Refration Index`: has to be provided if no material is selected
-- `Sellmeier`: wavelength dependent refraction index coefficents
+- `Sellmeier`: wavelength dependent refraction index coefficents [B1, .., Bk, C1, .., Ck] with C in nm² (any number of terms)
 - `ReflectionRate`: Percentage of light that is reflected at the surface
 - `Transparency`: Percentage of light that passes through the semi transparent mirror. This is applied after ReflectionRate has been substracted
 - `collectStatistics` see [Statistics](#Statistics) 
+
+<a id="dichroic"></a>
+
+### ![Dichroic](./icons/dichroic.svg) Dichroic mirror / filter
+A refractive substrate (like a lens) with one or more coated faces that act as a wavelength selective filter. At a coated face every ray is split into a refracted, transmitted part (energy × T) and a reflected part (energy × (1 − T)); uncoated faces behave like lens surfaces.
+* Select the coated face(s) of a FreeCAD object (e.g. one face of a plate)
+* create Dichroic mirror / filter. If no face is selected, all faces are coated.
+
+Parameters:
+- `CoatedFaces`: faces with the coating. Faces are matched by their geometry, so links to a feature inside a PartDesign Body work.
+- `FilterType`: `longpass` transmits long and reflects short wavelengths, `shortpass` the opposite, `bandpass` transmits `CenterWavelength` ± `Bandwidth`/2, `bandstop` reflects that band
+- `EdgeWavelength`: longpass / shortpass: wavelength (nm) at 50 % transmission
+- `CenterWavelength`, `Bandwidth`: bandpass / bandstop, full width between the 50 % points (nm)
+- `TransitionWidth`: steepness of each edge, from 10 % to 90 % transmission (nm). 0 = ideal step
+- `PassTransmission`, `BlockTransmission`: transmission (%) in the pass band and in the blocked band; the rest is reflected
+- `EffectiveIndex`, `DesignAngle`: the edges of real dichroics move to shorter wavelengths with increasing angle of incidence, λ(θ) = λ(0) √(1 − (sin θ / n_eff)²). The edge wavelengths are given at `DesignAngle` (default 45°). `EffectiveIndex` = 0 switches the angle dependence off
+- `Material`, `Sellmeier`, `RefractionIndex`, `Transparency`: substrate, as for [Optical Lens](#optical-lens)
+
+<a id="materials"></a>
+
+### ![Materials](./icons/materials.svg) Optical materials
+Opens the material manager. It also opens with a double click on a lens, grating or dichroic, or with *Edit material…* in its context menu.
+- **New / Duplicate / Delete**, rename by editing the name. Built-in materials (italic) are read only: use *Duplicate* to make an editable copy. Your own materials are saved in `<FreeCAD user data>/OpticsWorkbench/materials.json`, separate from the workbench, and appear in the `Material` list of every lens.
+- **Sellmeier table**: one row per term, n²(λ) = 1 + Σ Bᵢ λ² / (λ² − Cᵢ). *Add term*, *Remove term*, *Constant index…* (B₁ = n² − 1, C₁ = 0). The **C unit** switch shows and accepts C in nm² (as stored), in µm² (glass catalogs, refractiveindex.info formula 2) or as the resonance wavelength λᵢ in µm (refractiveindex.info formula 1); values are converted.
+- **Help key**: explanation of each coefficient, per cell help and tooltips (e.g. the resonance wavelength of a C term and whether it lies in the UV, visible or IR).
+- **Preview**: n at the F, d and C lines, Abbe number, n at any wavelength and a dispersion plot. Warnings for a pole inside the visible range (usually C entered in the wrong unit), negative coefficients and wavelengths where n is undefined.
+- **Apply to …**: gives the selected objects a material or custom coefficients (can be undone). When a material is renamed or its coefficients are changed, the objects using it are updated; when it is deleted, they keep their coefficients (`Material` = `?`). Recompute the rays to see the effect.
+
+![screenshot](./examples/material_manager.png)
+
+<a id="gaussian-beam"></a>
+
+### ![Gaussian beam](./icons/gaussianbeam.svg) Gaussian laser beam
+An elliptical Gaussian (TEM00 or M² > 1) laser beam. It travels along its local X axis; local Y and Z are the two transverse axes of the ellipse. Besides the normal ray parameters:
+- `BeamSpecification`: how the beam is given for each axis:
+  - *Waist radius and position*: `WaistRadiusY/Z` (1/e² intensity radius) and `WaistDistanceY/Z` (distance from the source to the waist along the beam; negative = behind the source; may differ between the axes, e.g. for laser diodes)
+  - *Divergence, waist at the source* (laser diode, fibre): `DivergenceY/Z`
+  - *Divergence and beam radius at the source* (laser data sheet, e.g. "0.7 mm diameter, 1.2 mrad"): `DivergenceY/Z` and `SourceRadiusY/Z`; the waist is then behind the source
+- `DivergenceDefinition`: `1/e² half angle`, `1/e² full angle` or `FWHM full angle`. FreeCAD has no mrad unit: type e.g. `0.0012 rad` for 1.2 mrad, or `0.5 deg`
+- `M2Y`, `M2Z`: beam quality factor M² (1 = ideal Gaussian beam)
+- `ProbeDistance`: path length from the source at which the beam size is reported in `ProbeResult` (0 = off)
+- `EnvelopeScale`: magnifies the drawn beam width (display only), `ShowEnvelope`
+
+Results (read only):
+- `SourceBeam`: waist, waist position, divergence (mrad and FWHM degrees) and Rayleigh range of the source beam per axis
+- `Waists`: every waist (focus) along the path for each axis, with its radius w₀, Rayleigh range z_R (the depth of focus is ±z_R), path length from the source, position, the element it follows and the spot ellipse there. A beam split by a dichroic or semi transparent mirror gives waists on every branch
+- `WaistPositions`, `WaistRadii`, `RayleighRanges`: the same as lists, for scripts
+- `ProbeResult`: beam radii along Y and Z and the spot ellipse at `ProbeDistance`
+
+The beam follows its chief ray with the exact ray tracer, together with parabasal rays for each axis, so it handles tilted surfaces, mirrors, aspheres, (rotated) cylindrical lenses and splits at dichroics. The results agree with the exact Gaussian beam ABCD law to 4–5 significant digits for the test cases (thick lens, elliptical beams with M², cylindrical lens, astigmatic source, fold mirror, astigmatism of a tilted plate). Limits: paraxial beams (small compared to the radii of curvature of the surfaces) and no clipping or diffraction at apertures.
+
+Python: `GaussianBeam.makeGaussianBeam(position, direction, wavelength=632.8, waistRadiusY=0.5, waistRadiusZ=0.5, …)` (lengths in mm, wavelength in nm, divergence angles in rad).
+
+![screenshot](./examples/gaussian_beam_focus.png)
+*A 1 mm beam focused by a BK7 plano-convex lens and split by a 45° dichroic. Right: drawn envelope (red, ×15) against the Gaussian beam formula (blue).*
 
 ### ![Off](./icons/Anonymous_Lightbulb_Off.svg) Switch off lights
 Switches off all Rays and Beams

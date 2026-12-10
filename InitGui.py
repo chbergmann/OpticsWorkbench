@@ -28,6 +28,8 @@ class OpticsWorkbench (Workbench):
         import Ray
         import OpticalObject
         import Plot
+        import MaterialEditor
+        import GaussianBeam
         from examples import example1, example3D, example_dispersion, example_candle, example_semi, example_hierarchy3D, example_energy
         from PySide.QtCore import QT_TRANSLATE_NOOP
         
@@ -36,12 +38,15 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'Beam'),
             QT_TRANSLATE_NOOP('Workbench', '2D Radial Beam'),
             QT_TRANSLATE_NOOP('Workbench', 'Spherical Beam'),
-        	QT_TRANSLATE_NOOP('Workbench', 'Grid Focal Beam')]
+        	QT_TRANSLATE_NOOP('Workbench', 'Grid Focal Beam'),
+            QT_TRANSLATE_NOOP('Workbench', 'GaussianBeam')]
         optics = [QT_TRANSLATE_NOOP('Workbench', 'Emitter'),
             QT_TRANSLATE_NOOP('Workbench', 'Mirror'), 
             QT_TRANSLATE_NOOP('Workbench', 'Grating'), 
             QT_TRANSLATE_NOOP('Workbench', 'Absorber'), 
-            QT_TRANSLATE_NOOP('Workbench', 'Lens')]
+            QT_TRANSLATE_NOOP('Workbench', 'Lens'),
+            QT_TRANSLATE_NOOP('Workbench', 'Dichroic'),
+            QT_TRANSLATE_NOOP('Workbench', 'MaterialManager')]
         actions = [QT_TRANSLATE_NOOP('Workbench', 'Off'), QT_TRANSLATE_NOOP('Workbench', 'Start')]
         analysis= [QT_TRANSLATE_NOOP('Workbench', 'RayHits'), QT_TRANSLATE_NOOP('Workbench', 'EnergyDensity'), QT_TRANSLATE_NOOP('Workbench', 'Hits2CSV')]
         separator = ['Separator']
