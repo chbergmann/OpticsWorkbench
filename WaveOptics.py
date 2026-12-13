@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 __title__ = 'WaveOptics'
-__author__ = 'Christian Bergmann'
+__author__ = 'Samson Rogers'
 __license__ = 'LGPL 3.0'
 __doc__ = 'Scalar wave optics: laser focus, through-focus slices and diffraction patterns of a Gaussian beam'
 

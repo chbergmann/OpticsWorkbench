@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 __title__ = 'Repair'
-__author__ = 'Christian Bergmann'
+__author__ = 'Samson Rogers'
 __license__ = 'LGPL 3.0'
 __doc__ = 'Reconnects objects of this workbench that lost their code when a document was saved elsewhere'
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 __title__ = 'MaterialEditor'
-__author__ = 'Christian Bergmann'
+__author__ = 'Samson Rogers'
 __license__ = 'LGPL 3.0'
 __doc__ = 'Create, edit, rename and delete the refractive materials of the Optics workbench'
 

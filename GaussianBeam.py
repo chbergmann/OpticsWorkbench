@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 __title__ = 'GaussianBeam'
-__author__ = 'Christian Bergmann'
+__author__ = 'Samson Rogers'
 __license__ = 'LGPL 3.0'
 __doc__ = 'Elliptical Gaussian laser beam: waist positions, waist radii and beam envelope'
 
