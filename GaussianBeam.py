@@ -102,13 +102,19 @@ def eig2(m):
     #     v1 = (1.0, 0.0)
     # else:
     #     v1 = (0.0, 1.0)
+    # n = math.hypot(*v1)
+    # v1 = (v1[0] / n, v1[1] / n)
 
     # eigenvector of l1 from whichever of the two equations is better conditioned
     c1, c2 = (b, l1 - a), (l1 - d, b)
     v1 = c1 if math.hypot(*c1) >= math.hypot(*c2) else c2
-
     n = math.hypot(*v1)
-    v1 = (v1[0] / n, v1[1] / n)
+    if n < 1e-300:  # circular beam: any direction is an eigenvector
+        v1 = (1.0, 0.0)
+    else:
+        v1 = (v1[0] / n, v1[1] / n)
+
+
     v2 = (-v1[1], v1[0])
     return (l1, l2), (v1, v2)
 
