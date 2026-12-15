@@ -31,7 +31,7 @@ class OpticsWorkbench (Workbench):
         import MaterialEditor
         import GaussianBeam
         import WaveOptics
-        from examples import example1, example3D, example_dispersion, example_candle, example_semi, example_hierarchy3D, example_energy
+        from examples import example1, example3D, example_dispersion, example_candle, example_semi, example_hierarchy3D, example_energy, example_gaussbeam
         from PySide.QtCore import QT_TRANSLATE_NOOP
         
         rays = [QT_TRANSLATE_NOOP('Workbench', 'Ray (monochrome)'),
@@ -58,7 +58,8 @@ class OpticsWorkbench (Workbench):
             QT_TRANSLATE_NOOP('Workbench', 'ExampleCandle'), 
             QT_TRANSLATE_NOOP('Workbench', 'ExampleSemi'), 
             QT_TRANSLATE_NOOP('Workbench', 'ExampleHierarchy3D'),
-            QT_TRANSLATE_NOOP('Workbench', 'ExampleEnergyDensity')]
+            QT_TRANSLATE_NOOP('Workbench', 'ExampleEnergyDensity'),
+            QT_TRANSLATE_NOOP('Workbench', 'ExampleGaussianBeam')]
         self.list = rays + separator + optics + separator + actions + separator + analysis + separator + wave #A list of command names created in the line above
         self.menu = self.list + separator + examples
         

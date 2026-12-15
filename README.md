@@ -9,35 +9,13 @@ Performs simple raytracing through your FreeCAD objects.
 
 ![screenshot](./examples/example2D.png)
 
-## About this fork
-
-This is a fork of [chbergmann/OpticsWorkbench](https://github.com/chbergmann/OpticsWorkbench) (version 1.3.9) with these additions:
-
-- **[Dichroic mirror / filter](#dichroic)**: refractive substrate with a wavelength selective coating (longpass, shortpass, bandpass, bandstop), optional edge steepness and angle of incidence shift.
-- **[Optical materials](#materials)**: dialog to create, edit, rename and delete refractive materials, with a Sellmeier coefficient table, unit conversion, help key, dispersion preview and Abbe number. 16 new materials: glasses used in Thorlabs lenses (H-K9L "K9", N-BAK4, N-K5, N-F2, N-LAK22, N-SF5, N-SF57, E-BAF11), UV fused silica, CaF2, sapphire, MgF2, ZnSe, water, polystyrene and polypropylene. Sellmeier formulas with any number of terms.
-- **[Gaussian laser beam](#gaussian-beam)**: elliptical Gaussian beam given by waist or divergence per axis and M²; reports the focus (waist) positions, waist radii and Rayleigh ranges along the optical path and draws the beam envelope.
-- **[Wave optics](#wave-optics)**: laser focus spots with the aberrations of the real lenses, slices through the focus along the beam, and diffraction patterns of slits, pinholes, irises and obscuration bars, calculated with scalar diffraction (Huygens–Fresnel) from the traced rays of a Gaussian beam.
-- **Several wavelengths per source**: every ray source (single ray, beams, 2D/3D radial beams, emitter) can trace each of its rays for a list of wavelengths, with optional relative intensities; each wavelength is drawn in its own colour.
-- About 20x faster ray tracing for complex models (same results).
-- Fixes: rays from older files were not upgraded correctly; saving rays logged errors; rays kept a stale state between runs (semi transparent mirrors could create energy); a ray's placement was lost when `execute()` was called from a script.
-
-The German and Chinese READMEs describe the original workbench only.
-
 ## Installation
 
-This fork needs FreeCAD 1.0 or newer (tested with FreeCAD 26.3). If the original Optics workbench is installed, uninstall or remove it first: both use the folder name `OpticsWorkbench`, and only one of them can be loaded.
+### Auto Installation
 
-### With the Addon Manager (recommended)
+Optics workbench is available through the FreeCAD [Addon Manager](https://wiki.freecad.org/AddonManager)
 
-1. **Edit → Preferences → Addon Manager**. Under *Custom repositories* press **+** and enter
-   - Repository URL: `https://github.com/salmansamson/OpticsWorkbench`
-   - Branch: `main`
-2. **Tools → Addon Manager**, find *OpticsWorkbench* (listed from your custom repository) and install it.
-3. Restart FreeCAD.
-
-Updates are then offered by the Addon Manager like for any other addon.
-
-### Manual installation
+### Manual Installation
 
 <details>
 <summary>Expand to view manual installation instructions</summary>
@@ -60,7 +38,7 @@ Clone the repository into that folder:
 
 ```bash
 cd <addon folder>
-git clone https://github.com/salmansamson/OpticsWorkbench.git
+git clone https://github.com/chbergmann/OpticsWorkbench.git
 ```
 
 or download the ZIP from GitHub (**Code → Download ZIP**), extract it into the addon folder and rename the extracted folder to `OpticsWorkbench`. Restart FreeCAD. To update a git installation, run `git pull` in `OpticsWorkbench`.
@@ -68,9 +46,6 @@ or download the ZIP from GitHub (**Code → Download ZIP**), extract it into the
 Make sure there is only one `OpticsWorkbench` folder, also not in the folder of an older FreeCAD version or in `%APPDATA%\FreeCAD\Mod`.
 
 </details>
-
-### Opening documents in the original Optics workbench
-Documents made with this fork open in the original workbench: rays, lenses, mirrors, absorbers and gratings work as before; multi-wavelength sources trace their main wavelength only; Gaussian beams, dichroics and wave detectors are shown as last saved but cannot recalculate there. If such a document is **saved** by the original workbench, those objects lose the link to their code. This fork reconnects them automatically when the document is opened again (all settings and wave detector results are kept; a message in the report view lists the reconnected objects).
 
 ### Check that the right version is loaded
 
@@ -208,9 +183,6 @@ Diffraction at a grating object can be specified to be calculated using the orde
 
 ![screenshot](./examples/simple_transmission_grating.PNG)
 *Above: shows the same body, defined as transmission grating. Note that the diffraction happens at the 2nd surface as specified by the grating type. Differences in refractive indices are taken into account.*
-
-![screenshot](./examples/echelle_example.PNG)
-*Above: an example of a simple echelle spectrometer using a R2 52.91 lpm grating and a set of sunrays from order -47 to -82 (each order comprises ~5-10 nm, sampled by 15 rays around a center wavelength from blue to red) and a flint glass prism. Collimation and camera optics are thorlabs STEP files and a transparent absorber shows the resulting echelle spectrum. Entrance into the spectrometer design is by a 50 mu slit. This is an example with very long calculation time due to the high number of rays. **Note** that the sign of the order is not intuitive. If an error occurs stating that complex numbers are not supported, while diffraction with this order is considered valid by the user, try to change the sign of the order.* 
 
 see also [Statistics](#Statistics) 
 
@@ -364,7 +336,7 @@ Go to the Spreadsheet workbench for doing further data processing or export the 
 ![screenshot](./examples/example_energy.png)
 
 ## Issues and Troubleshooting
-For the additions of this fork (dichroic, materials, Gaussian beam) see [issues of this fork](https://github.com/salmansamson/OpticsWorkbench/issues); for everything else [issues of the original workbench](https://github.com/chbergmann/OpticsWorkbench/issues).
+see [issues on Github](https://github.com/chbergmann/OpticsWorkbench/issues)
 
 ## Discussion
 Please offer feedback or connect with the developer via the [dedicated FreeCAD forum thread](https://forum.freecad.org/viewtopic.php?f=8&t=59860).
