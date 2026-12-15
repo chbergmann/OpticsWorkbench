@@ -96,12 +96,17 @@ def eig2(m):
     tr, det = a + d, a * d - b * b
     disc = math.sqrt(max(tr * tr / 4 - det, 0.0))
     l1, l2 = tr / 2 - disc, tr / 2 + disc
-    if abs(b) > 1e-30:
-        v1 = (l1 - d, b)
-    elif a <= d:
-        v1 = (1.0, 0.0)
-    else:
-        v1 = (0.0, 1.0)
+    # if abs(b) > 1e-30:
+    #     v1 = (l1 - d, b)
+    # elif a <= d:
+    #     v1 = (1.0, 0.0)
+    # else:
+    #     v1 = (0.0, 1.0)
+
+    # eigenvector of l1 from whichever of the two equations is better conditioned
+    c1, c2 = (b, l1 - a), (l1 - d, b)
+    v1 = c1 if math.hypot(*c1) >= math.hypot(*c2) else c2
+
     n = math.hypot(*v1)
     v1 = (v1[0] / n, v1[1] / n)
     v2 = (-v1[1], v1[0])
