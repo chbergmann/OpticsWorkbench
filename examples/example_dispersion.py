@@ -29,7 +29,6 @@ def create_prism(doc):
 
     prism = doc.addObject('PartDesign::Pad','prism')
     prism.Profile= Sketch_Prism
-    prism.Midplane = 1  # symmetric
     prism.Length = 0.2
 
     prism.ViewObject.Transparency = 70

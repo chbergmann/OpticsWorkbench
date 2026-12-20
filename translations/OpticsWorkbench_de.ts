@@ -265,26 +265,6 @@
         <source>Ray Tracing Simulation</source>
         <translation type="obsolete">Ray Tracing Simulation</translation>
     </message>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation type="obsolete">Deklariere deine FreeCAD Objekte zu optischen Elementen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation type="obsolete">Erstelle Lichtstrahlen mit unterschiedlichen Wellenlängen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation type="obsolete">Sonnenstrahl</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation type="obsolete">Deklariere deine FreeCAD Objekte zu optischen Spiegeln</translation>
-    </message>
 </context>
 <context>
     <name>Ray</name>
@@ -487,52 +467,6 @@
         <location filename="../Ray.py" line="1015"/>
         <source>(Re)start simulation</source>
         <translation>Simulation neu starten</translation>
-    </message>
-</context>
-<context>
-    <name>Sun Ray</name>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation>Deklariere deine FreeCAD Objekte zu optischen Elementen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation>Erstelle Lichtstrahlen mit unterschiedlichen Wellenlängen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation>Sonnenstrahl</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation>Deklariere deine FreeCAD Objekte zu optischen Spiegeln</translation>
-    </message>
-</context>
-<context>
-    <name>SunRay</name>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation type="obsolete">Deklariere deine FreeCAD Objekte zu optischen Elementen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation type="obsolete">Erstelle Lichtstrahlen mit unterschiedlichen Wellenlängen</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation type="obsolete">Sonnenstrahl</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation type="obsolete">Deklariere deine FreeCAD Objekte zu optischen Spiegeln</translation>
     </message>
 </context>
 <context>

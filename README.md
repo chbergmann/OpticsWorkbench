@@ -93,12 +93,13 @@ Parameters:
 - `WavelengthWeights`: optional relative intensity of each entry of `Wavelengths`; the energy of a ray is `SourceEnergy` × weight (missing entries: 1)
 - `Order`: diffraction order used when the ray hits a [diffraction grating](#grating), unless the grating overrides it. New rays have order 0, which is plain reflection / transmission without any wavelength separation: set 1, -1, 2, … to see diffraction
 
-![screenshot](./examples/multiwavelength_prism.png)
-*Above: one ray source with `Wavelengths` = [420, 470, 520, 570, 620, 670] through an N-SF57 prism.*
-
 ### ![SunRayIcon](./icons/raysun.svg) Ray (sun light)
 A number of rays with different wavelengths of visible light.  
-The rays overlap. If they hit a lens, they will be dispersed. See [Example - Dispersion](#-example---dispersion) below.
+This is a Ray with parameter `Wavelengths` set to a list of values.  
+A bunch of overlapping rays will be created. If they hit a lens, they will be dispersed. See [Example - Dispersion](#-example---dispersion) below.
+
+![screenshot](./examples/multiwavelength_prism.png)
+*Above: one ray source with `Wavelengths` = [420, 470, 520, 570, 620, 670] through an N-SF57 prism.*
 
 ### ![2D Beam](./icons/rayarray.svg) 2D Beam
 A row of multiple rays for raytracing  
@@ -334,6 +335,9 @@ Go to the Spreadsheet workbench for doing further data processing or export the 
 
 ### ![Example](./optics_workbench_icon.svg) Example - Energy Density
 ![screenshot](./examples/example_energy.png)
+
+### ![Example](./optics_workbench_icon.svg) Example - Gaussian Beam
+![screenshot](./examples/example_gaussbeam.png)
 
 ## Issues and Troubleshooting
 see [issues on Github](https://github.com/chbergmann/OpticsWorkbench/issues)

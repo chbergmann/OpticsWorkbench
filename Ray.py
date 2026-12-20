@@ -51,7 +51,9 @@ class RayWorker:
             sourceEnergy=100.0,
             radiationPattern='isotropic',
             scaleLengthByEnergy=False,
-            intensityThreshold=0):
+            intensityThreshold=0,
+            wavelengths=[],
+            wavelength_weights=[]):
 
         fp.addProperty('App::PropertyBool', 'Power', 'Ray',
                        translate('Ray', 'On or Off')).Power = power
@@ -103,6 +105,8 @@ class RayWorker:
         fp.SourceEnergy = sourceEnergy
         fp.ScaleLengthByEnergy = scaleLengthByEnergy
         fp.IntensityThreshold = intensityThreshold
+        fp.Wavelengths = wavelengths
+        fp.WavelengthWeights = wavelength_weights
 
         if rayBundleType == '':
             if spherical:
@@ -160,6 +164,7 @@ class RayWorker:
                 'App::PropertyFloatList', 'Wavelengths', 'Ray',
                 translate('Ray', 'Optional list of wavelengths in nm. If not empty, every ray of this source '
                           'is traced once for each wavelength (and Wavelength is not used)'))
+            
         if not hasattr(fp, 'WavelengthWeights'):
             fp.addProperty(
                 'App::PropertyFloatList', 'WavelengthWeights', 'Ray',
@@ -1339,7 +1344,10 @@ class RayViewProvider:
             return os.path.join(_icondir_, 'raygridfocal.svg')
         else:
             if self.Object.BeamNrColumns * self.Object.BeamNrRows <= 1:
-                return os.path.join(_icondir_, 'ray.svg')
+                if len(self.Object.Wavelengths) > 1:
+                    return os.path.join(_icondir_, 'raysun.svg')
+                else:
+                    return os.path.join(_icondir_, 'ray.svg')
             else:
                 return os.path.join(_icondir_, 'rayarray.svg')
 

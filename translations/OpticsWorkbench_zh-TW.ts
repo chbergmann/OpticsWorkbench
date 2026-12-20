@@ -265,26 +265,6 @@
         <source>Ray Tracing Simulation</source>
         <translation type="obsolete">光線追蹤模擬</translation>
     </message>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation type="obsolete">將你的FreeCAD物件聲明為光學鏡子、透鏡或吸收器</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation type="obsolete">創建不同波長的光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation type="obsolete">陽光光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation type="obsolete">將你的FreeCAD物件聲明為光學鏡子</translation>
-    </message>
 </context>
 <context>
     <name>Ray</name>
@@ -487,52 +467,6 @@
         <location filename="../Ray.py" line="1015"/>
         <source>(Re)start simulation</source>
         <translation>重新啟動模擬</translation>
-    </message>
-</context>
-<context>
-    <name>Sun Ray</name>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation>將你的FreeCAD物件聲明為光學鏡子、透鏡或吸收器</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation>創建不同波長的光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation>陽光光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation>將你的FreeCAD物件聲明為光學鏡子</translation>
-    </message>
-</context>
-<context>
-    <name>SunRay</name>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation type="obsolete">將你的FreeCAD物件聲明為光學鏡子、透鏡或吸收器</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation type="obsolete">創建不同波長的光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation type="obsolete">陽光光線</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation type="obsolete">將你的FreeCAD物件聲明為光學鏡子</translation>
     </message>
 </context>
 <context>

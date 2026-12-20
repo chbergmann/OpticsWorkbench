@@ -77,10 +77,16 @@ Parameter:
 - `RadiationPattern`: 'Energieverteilung einer kegelförmigen Lichtquelle. Erlaubte Werte: 'isotropic', 'lambertian' oder 'dipole'
 - `ScaleLengthByEnergy`: Lichtstrahl Länge nach Energielevel skalieren
 - `IntensityThreshold`: Ein Lichtstrahl mit weniger Energie als dieser Schwellwert wird nicht weiter simuliert
+- `Order`: Default Diffraction order für ein Optisches Gitter [diffraction grating](#grating)
+- `Wavelengths`: optionale Liste mit Wellenlängen in nm. Für jeden wert in der Liste wird ein Lichtstrahl mit der Farbe der entsprechenden Wellenlänge generiert. `Wavelength` wird in diesem Fall ignoriert.
+- `WavelengthWeights`: optionale relative Intensität von jedem Eintrag in `Wavelengths`; Die Energie des Lichtstrahls isr `SourceEnergy` × weight (fehlende Einträge = 1)
 
 ### ![SunRayIcon](./icons/raysun.svg) Sonnenstrahl
 Ein Bündel sich überlappender Lichtstrahlen mit verschiedenen Wellenlängen im sichtbaren Bereich.  
 Siehe [Beispiel - Lichtbrechung](#-Beispiel---Lichtbrechung).
+
+![screenshot](./examples/multiwavelength_prism.png)
+*Above: one ray source with `Wavelengths` = [420, 470, 520, 570, 620, 670] through an N-SF57 prism.*
 
 ### ![2D Beam](./icons/rayarray.svg) 2D Strahlenbündel
 Lichtstrahlen in einer Reihe angeordnet.  
@@ -307,6 +313,9 @@ Weitere Datenverarbeitung und Speichern in Datei ist dann über die Spreadsheet 
 
 ### ![Example](./optics_workbench_icon.svg) Beispiel - Energie Dichte
 ![screenshot](./examples/example_energy.png)
+
+### ![Example](./optics_workbench_icon.svg) Example - Gauß Strahl
+![screenshot](./examples/example_gaussbeam.png)
 
 ## Fehlersuche und Report (englisch)
 siehe [issues on Github](https://github.com/chbergmann/OpticsWorkbench/issues)

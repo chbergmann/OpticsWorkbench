@@ -407,29 +407,6 @@
     </message>
 </context>
 <context>
-    <name>Sun Ray</name>
-    <message>
-        <location filename="../SunRay.py" line="15"/>
-        <source>Declare your FreeCAD objects to be optical mirrors, lenses or absorbers</source>
-        <translation>Declara sus objetos FreeCAD a ser espejos, lentes o absorbedores ópticos</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="21"/>
-        <source>Create rays of different wavelength</source>
-        <translation>Crear rayos de diferentes longitudes de onda</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="106"/>
-        <source>Ray (sun light)</source>
-        <translation>Rayo (luz solar)</translation>
-    </message>
-    <message>
-        <location filename="../SunRay.py" line="107"/>
-        <source>Declare your FreeCAD objects to be optical mirrors</source>
-        <translation>Declara sus objetos FreeCAD a ser espejos ópticos</translation>
-    </message>
-</context>
-<context>
     <name>Workbench</name>
     <message>
         <location filename="../InitGui.py" line="22"/>
